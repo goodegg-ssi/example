@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>공학용 계산기</title>
+<meta name="claude:search" content="A working scientific calculator in the browser with a two-line LCD display, SHIFT and ALPHA keys, trigonometry in degree, radian and grad modes, logs, powers, roots, factorials, permutations and combinations, fractions and degree-minute-second display, memory and variables. Styled like a classic handheld school calculator with a graphite body and an olive-green LCD. Includes a tappable history of past results.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 손에 쥐는 학생용 공학 계산기, 단단하고 정확한 물건
+   IDEA: 실물 계산기 그 자체 — 페이지가 곧 기기
+   PICTURE: 흑연색 몸체, 올리브 LCD, 금색 SHIFT·분홍 ALPHA 보조 라벨
+   COLOUR and TYPE: 흑연 #262b31, LCD #b9c49a, 금 #e7b04a, 분홍 #e7768f / Share Tech Mono + IBM Plex Sans KR
+   LAYOUT: 계산기를 맨 위에, 넓은 화면에선 옆에 기록, 좁으면 아래로 */
+:root{color-scheme:light dark;--bg:light-dark(#e9e5dd,#141517);--ink:light-dark(#1d1f22,#e9e7e2);--mute:light-dark(#6a6760,#9a978f);--card:light-dark(#f6f3ee,#1d1f22);--line:light-dark(#d6d0c5,#2c2f33)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,4vw,56px) max(4vw,12px)}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.05;margin:0 0 4px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 22px;font-size:15px}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1000px;margin:0 auto;display:grid;grid-template-columns:minmax(0,410px) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}.calc{margin:0 auto}}
+.calc{width:100%;max-width:410px;background:linear-gradient(165deg,#323840,#22262b 60%,#1b1e22);border-radius:26px 26px 40px 40px;padding:20px 16px 24px;box-shadow:0 1px 0 #4a525c inset,0 -3px 0 #121417 inset,0 24px 50px -18px rgba(0,0,0,.55);user-select:none;-webkit-user-select:none}
+.brand{display:flex;justify-content:space-between;align-items:baseline;color:#c9cdd3;padding:0 6px 10px;font-weight:700;letter-spacing:.02em}
+.brand small{font-weight:400;color:#8c939c;font-size:13px}
+.lcd{background:linear-gradient(#c3cda5,#aab68a);border-radius:8px;padding:6px 10px 8px;box-shadow:0 0 0 6px #15181b,0 2px 0 7px #3b424b;margin:6px 6px 22px;color:#20261a;font-family:"Share Tech Mono",monospace;height:108px;display:grid;grid-template-rows:16px 34px 1fr}
+.ind{display:flex;gap:8px;font-size:13px;line-height:16px;font-family:"IBM Plex Sans KR",sans-serif;font-weight:700}
+.ind span{opacity:.12}.ind span.on{opacity:.9}
+.l1{white-space:nowrap;overflow:hidden;font-size:22px;line-height:34px;position:relative}
+.l1 .car{display:inline-block;width:2px;height:22px;background:#20261a;vertical-align:-3px;margin:0 -1px;animation:bl 1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+.l2{text-align:right;font-size:clamp(30px,9vw,40px);line-height:1;align-self:end;white-space:nowrap;overflow:hidden}
+.l2 sup{font-size:.45em;vertical-align:.9em;margin-left:2px}
+.l2 .x10{font-size:.42em;margin-left:4px}
+.l2.prev{opacity:.45}
+.err{font-size:28px}
+</style>
+<section class="band">
+<div class="wrap">
+<div>
+<div class="calc" id="calc">
+ <style>
+ .brand .led{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3a2a2a;margin-left:8px;vertical-align:1px;box-shadow:inset 0 1px 1px rgba(0,0,0,.6)}
+ .brand .led.on{animation:ledp .5s ease-out}
+ @keyframes ledp{0%{background:#ff5a4a;box-shadow:0 0 10px 3px #ff5a4a,0 0 2px #fff inset}100%{background:#3a2a2a;box-shadow:inset 0 1px 1px rgba(0,0,0,.6)}}
+ .snd{border:1px solid #4a525c;background:#1b1e22;color:#c9cdd3;border-radius:14px;font-size:12px;padding:4px 12px;min-height:30px;cursor:pointer}
+ .snd[aria-pressed=false]{color:#7a818a}
+ .snd:focus-visible{outline:2px solid #e7b04a}
+ .lcd.flash{animation:bk .5s ease-out}
+ @keyframes bk{0%{background:linear-gradient(#e6f5b8,#c8e08f);box-shadow:0 0 0 6px #15181b,0 2px 0 7px #3b424b,0 0 26px 8px rgba(200,240,140,.55)}100%{}}
+ </style>
+ <div class="brand"><span>SCI-2<span class="led" id="led"></span></span><button class="snd" id="snd" aria-pressed="true">소리 켜짐</button></div>
+ <div class="lcd" id="lcd" aria-live="polite">
+  <div class="ind"><span id="iS">S</span><span id="iA">A</span><span id="iM">M</span><span id="iSto">STO</span><span id="iRcl">RCL</span><span id="iHyp">hyp</span><span style="margin-left:auto" class="on" id="iMode">D</span></div>
+  <div class="l1" id="l1"></div>
+  <div class="l2" id="l2">0</div>
+ </div>
+ <style>
+ .top{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:0 4px 14px;align-items:end}
+ .fn{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px 6px;margin:0 2px 18px}
+ .num{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 9px;margin:0 2px}
+ .kc{display:flex;flex-direction:column;gap:2px}
+ .lab{display:flex;justify-content:space-between;font-size:11px;line-height:13px;height:13px;padding:0 2px;font-weight:600;white-space:nowrap}
+ .lab .s{color:#e7b04a}.lab .a{color:#e7768f;margin-left:auto}
+ .k{border:0;border-radius:8px;height:36px;background:linear-gradient(#3e454e,#2c3138);color:#f2f3f5;font-size:15px;font-weight:600;box-shadow:0 2px 0 #121417,0 1px 0 #59616b inset;cursor:pointer;touch-action:manipulation;padding:0}
+ .k:active,.k.hit{transform:translateY(2px);box-shadow:0 0 0 #121417,0 1px 0 #59616b inset}
+ .k:focus-visible{outline:2px solid #e7b04a;outline-offset:2px}
+ .top .k{height:30px;border-radius:15px;font-size:12px}
+ .k.sh{background:linear-gradient(#e7b04a,#c98f2b);color:#2a1c05}
+ .k.al{background:linear-gradient(#e7768f,#c95670);color:#2b0a12}
+ .k.arr{background:linear-gradient(#a9afb7,#878e97);color:#1a1d21;font-size:14px}
+ .num .k{height:46px;font-size:20px;background:linear-gradient(#e4e2dd,#c4c1ba);color:#1d1f22;box-shadow:0 3px 0 #7d7a73,0 1px 0 #fff inset;border-radius:10px}
+ .num .k:active,.num .k.hit{box-shadow:0 0 0 #7d7a73,0 1px 0 #fff inset;transform:translateY(3px)}
+ .num .k.red{background:linear-gradient(#ef7a63,#d65a43);color:#fff;box-shadow:0 3px 0 #8a3626,0 1px 0 #ffb3a3 inset;font-size:16px}
+ .num .k.op{font-size:22px}
+ .num .k.sm{font-size:15px}
+ .k{position:relative;--gc:#5fe3ff}
+ .num .k{--gc:#7dffc8}.k.sh{--gc:#ffc65a}.k.al{--gc:#ff7f9e}.num .k.red{--gc:#ff8a5c}.k.arr{--gc:#ffffff}
+ .k::after{content:'';position:absolute;inset:-2px;border-radius:inherit;pointer-events:none;opacity:0;box-shadow:0 0 16px 5px var(--gc),0 0 0 2px var(--gc),inset 0 0 12px var(--gc)}
+ .k.glow::after{animation:glow .55s ease-out}
+ .k.glow{animation:lit .55s ease-out}
+ @keyframes glow{0%{opacity:1}100%{opacity:0}}
+ @keyframes lit{0%{filter:brightness(1.7) saturate(1.3)}100%{filter:none}}
+ </style>
+ <div class="top" id="top"></div>
+ <div class="fn" id="fn"></div>
+ <div class="num" id="num"></div>
+</div>
+</div>
+<style>
+.side h2{font-size:20px;margin:0 0 8px}
+.hist{list-style:none;margin:0 0 22px;padding:0;border-top:1px solid var(--line)}
+.hist li{border-bottom:1px solid var(--line)}
+.hist button{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;gap:12px;width:100%;padding:10px 4px;min-height:44px;cursor:pointer;font-family:"Share Tech Mono",monospace;font-size:17px}
+.hist button:hover{background:var(--card)}
+.hist button:focus-visible{outline:2px solid #e7b04a}
+.hist .e{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist .r{white-space:nowrap;font-weight:600}
+.empty{color:var(--mute);font-size:15px;padding:12px 0}
+.tips{background:var(--card);border-radius:14px;padding:14px 18px;font-size:15px}
+.tips p{margin:4px 0}
+.tips b.s{color:#c98f2b}.tips b.a{color:#d65a70}
+.clr{margin-top:10px;background:none;border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer;font-size:14px}
+</style>
+<div class="side">
+ <h1>공학용 계산기</h1>
+ <p class="sub">2줄 수식 표시, 삼각·로그·지수, 분수와 도분초 변환까지</p>
+ <h2>계산 기록</h2>
+ <ul class="hist" id="hist"></ul>
+ <div class="tips">
+  <p><b class="s">SHIFT</b> 다음 키 → 금색 기능 (예: sin⁻¹, 10ˣ, π)</p>
+  <p><b class="a">ALPHA</b> 다음 키 → 분홍 변수 (A–F, X, Y, M)</p>
+  <p><b>SHIFT RCL</b>(STO) 후 변수 키 → 직전 답을 저장, <b>RCL</b> 후 변수 키 → 값 보기</p>
+  <p><b>S⇔D</b> 분수↔소수, <b>°′″</b> 도분초 표시, <b>MODE</b> 각도 단위 DEG→RAD→GRA</p>
+  <p>키보드: 숫자, + − * / ^ ( ) ! %, Enter, Backspace, Esc, ←→</p>
+  <button class="clr" id="clrHist">기록 지우기</button>
+ </div>
+</div>
+</div>
+</section>
+<script>
+{
+const $=id=>document.getElementById(id);
+const T={d:c=>({k:'dig',v:c,d:c==='E'?'ᴇ':c}),op:(v,d)=>({k:'op',v,d}),fn:(v,d)=>({k:'fn',v,d}),post:(v,d)=>({k:'post',v,d}),c:(v,d)=>({k:'c',v,d}),x:(k,d)=>({k,d})};
+const FD={sin:'sin(',cos:'cos(',tan:'tan(',asin:'sin⁻¹(',acos:'cos⁻¹(',atan:'tan⁻¹(',sinh:'sinh(',cosh:'cosh(',tanh:'tanh(',asinh:'sinh⁻¹(',acosh:'cosh⁻¹(',atanh:'tanh⁻¹(',log:'log(',ln:'ln(',exp10:'10^(',exp:'e^(',sqrt:'√(',cbrt:'∛('};
+const st={toks:[],cur:0,res:false,ans:0,err:'',shift:false,alpha:false,hyp:false,sto:false,rcl:false,mode:'D',disp:'dec',vars:{A:0,B:0,C:0,D:0,E:0,F:0,X:0,Y:0,M:0},hist:[],line2:null};
+try{const s=JSON.parse(localStorage.getItem('sci2')||'null');if(s){Object.assign(st.vars,s.vars||{});st.hist=s.hist||[];st.mode=s.mode||'D';st.ans=s.ans||0}}catch(e){}
+const save=()=>{try{localStorage.setItem('sci2',JSON.stringify({vars:st.vars,hist:st.hist.slice(0,30),mode:st.mode,ans:st.ans}))}catch(e){}};
+
+/* ---- math ---- */
+const toR=a=>st.mode==='D'?a*Math.PI/180:st.mode==='G'?a*Math.PI/200:a;
+const fromR=a=>st.mode==='D'?a*180/Math.PI:st.mode==='G'?a*200/Math.PI:a;
+const snap=x=>Math.abs(x)<1e-14?0:x;
+const E=m=>{throw new Error(m)};
+const isInt=n=>Number.isInteger(n)&&n>=0;
+function fact(n){if(!isInt(n)||n>69)E('Math');let r=1;for(let i=2;i<=n;i++)r*=i;return r}
+function nPr(n,r){if(!isInt(n)||!isInt(r)||r>n)E('Math');let v=1;for(let i=0;i<r;i++)v*=n-i;return v}
+function nCr(n,r){if(!isInt(n)||!isInt(r)||r>n)E('Math');r=Math.min(r,n-r);let v=1;for(let i=1;i<=r;i++)v=v*(n-r+i)/i;return Math.round(v)}
+function xroot(n,x){if(n===0)E('Math');if(x<0){if(Number.isInteger(n)&&Math.abs(n)%2===1)return-Math.pow(-x,1/n);E('Math')}return Math.pow(x,1/n)}
+function fnv(f,a){
+ switch(f){
+ case'sin':return snap(Math.sin(toR(a)));
+ case'cos':return snap(Math.cos(toR(a)));
+ case'tan':{if(st.mode!=='R'){const q=a/(st.mode==='D'?90:100);if(Number.isInteger(q)&&Math.abs(q)%2===1)E('Math')}return snap(Math.tan(toR(a)))}
+ case'asin':if(Math.abs(a)>1)E('Math');return fromR(Math.asin(a));
+ case'acos':if(Math.abs(a)>1)E('Math');return fromR(Math.acos(a));
+ case'atan':return fromR(Math.atan(a));
+ case'sinh':return Math.sinh(a);case'cosh':return Math.cosh(a);case'tanh':return Math.tanh(a);
+ case'asinh':return Math.asinh(a);
+ case'acosh':if(a<1)E('Math');return Math.acosh(a);
+ case'atanh':if(Math.abs(a)>=1)E('Math');return Math.atanh(a);
+ case'log':if(a<=0)E('Math');return Math.log10(a);
+ case'ln':if(a<=0)E('Math');return Math.log(a);
+ case'exp10':return Math.pow(10,a);case'exp':return Math.exp(a);
+ case'sqrt':if(a<0)E('Math');return Math.sqrt(a);
+ case'cbrt':return Math.cbrt(a);}
+}
+function cval(v){if(v==='pi')return Math.PI;if(v==='e')return Math.E;if(v==='ans')return st.ans;if(v==='ran')return Math.floor(Math.random()*1000)/1000;return st.vars[v.slice(4)]||0}
+function evaluate(ts){
+ let i=0;const pk=()=>ts[i];
+ const isOp=(t,c)=>t&&t.k==='op'&&t.v===c;
+ const sp=t=>t&&(t.k==='dig'||t.k==='c'||t.k==='fn'||t.k==='lp');
+ function expr(){let v=term();while(isOp(pk(),'+')||isOp(pk(),'-')){const o=ts[i++].v,r=term();v=o==='+'?v+r:v-r}return v}
+ function term(){let v=perm();for(;;){const t=pk();if(isOp(t,'*')||isOp(t,'/')){i++;const r=perm();if(t.v==='/'){if(r===0)E('Math');v/=r}else v*=r}else if(sp(t))v*=perm();else break}return v}
+ function perm(){let v=unary();while(pk()&&(pk().k==='npr'||pk().k==='ncr')){const k=ts[i++].k,r=unary();v=k==='npr'?nPr(v,r):nCr(v,r)}return v}
+ function unary(){const t=pk();if(t&&(t.k==='neg'||isOp(t,'-'))){i++;return-unary()}if(isOp(t,'+')){i++;return unary()}return power()}
+ function power(){let v=post();const t=pk();if(t&&t.k==='pow'){i++;v=Math.pow(v,unary())}else if(t&&t.k==='xroot'){i++;v=xroot(v,unary())}return v}
+ function post(){let v=prim();while(pk()&&pk().k==='post'){const p=ts[i++].v;if(p==='sq')v*=v;else if(p==='cube')v=v*v*v;else if(p==='inv'){if(v===0)E('Math');v=1/v}else if(p==='fact')v=fact(v);else v/=100}return v}
+ function close(){if(pk()&&pk().k==='rp')i++;else if(pk())E('Syntax')}
+ function prim(){const t=pk();if(!t)E('Syntax');
+  if(t.k==='dig'){let s='';while(pk()&&pk().k==='dig'){s+=ts[i++].v;if(s.endsWith('E')&&pk()&&(pk().k==='neg'||isOp(pk(),'-'))){i++;s+='-'}}
+   if(s[0]==='E')s='1'+s;if(!/^(\d+\.?\d*|\.\d+)(E-?\d+)?$/.test(s))E('Syntax');return parseFloat(s)}
+  if(t.k==='c'){i++;return cval(t.v)}
+  if(t.k==='lp'){i++;const v=expr();close();return v}
+  if(t.k==='fn'){i++;const a=expr();close();return fnv(t.v,a)}
+  E('Syntax')}
+ if(!ts.length)E('Syntax');
+ const v=expr();if(i<ts.length)E('Syntax');if(!isFinite(v))E('Math');return v;
+}
+
+/* ---- format ---- */
+const tp=x=>String(Number(x.toPrecision(10)));
+function fmt(x){if(x===0)return{m:'0',e:''};let e=Math.floor(Math.log10(Math.abs(x))),m=Number((x/10**e).toPrecision(10));if(Math.abs(m)>=10){m/=10;e++}if(Math.abs(m)<1){m*=10;e--}
+ if(e>=10||e<-2)return{m:tp(m),e:String(e)};return{m:tp(x),e:''}}
+function frac(x){const s=x<0?'-':'',a=Math.abs(x);let h1=1,h0=0,k1=0,k0=1,b=a;
+ for(let n=0;n<30;n++){const q=Math.floor(b);[h1,h0]=[q*h1+h0,h1];[k1,k0]=[q*k1+k0,k1];if(Math.abs(a-h1/k1)<1e-10*Math.max(1,a))break;if(b-q<1e-15)break;b=1/(b-q)}
+ if(k1>99999||Math.abs(a-h1/k1)>1e-9*Math.max(1,a))return null;return k1===1?s+h1:s+h1+'⌟'+k1}
+function dms(x){const s=x<0?'-':'',a=Math.abs(x);let d=Math.floor(a),m=Math.floor((a-d)*60),c=Math.round(((a-d)*60-m)*6000)/100;if(c>=60){c-=60;m++}if(m>=60){m-=60;d++}return`${s}${d}°${m}′${c}″`}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function valHTML(v,mode){
+ if(mode==='frac'){const f=frac(v);if(f)return esc(f)}
+ if(mode==='dms')return esc(dms(v));
+ const f=fmt(v);return f.e?`${esc(f.m)}<span class="x10">×10</span><sup>${esc(f.e)}</sup>`:esc(f.m)}
+const valText=v=>{const f=fmt(v);return f.e?`${f.m}×10^${f.e}`:f.m};
+const tokText=ts=>ts.map(t=>t.d).join('');
+
+/* ---- render ---- */
+const l1=$('l1'),l2=$('l2');
+function render(){
+ const parts=st.toks.map(t=>esc(t.d));
+ if(!st.res&&!st.err)parts.splice(st.cur,0,'<span class="car" id="car"></span>');
+ l1.innerHTML=parts.join('')||'';
+ const c=$('car');l1.scrollLeft=c?Math.max(0,c.offsetLeft-l1.clientWidth+16):0;
+ l2.classList.toggle('prev',!st.res&&!st.err);
+ if(st.err){l2.innerHTML=`<span class="err">${st.err} ERROR</span>`}
+ else if(st.line2!=null){l2.innerHTML=st.line2}
+ else l2.innerHTML=valHTML(st.ans,st.res?st.disp:'dec');
+ $('iS').classList.toggle('on',st.shift);$('iA').classList.toggle('on',st.alpha);
+ $('iM').classList.toggle('on',st.vars.M!==0);$('iSto').classList.toggle('on',st.sto);
+ $('iRcl').classList.toggle('on',st.rcl);$('iHyp').classList.toggle('on',st.hyp);
+ $('iMode').textContent=st.mode;
+}
+function renderHist(){
+ $('hist').innerHTML=st.hist.length?st.hist.map((h,i)=>`<li><button data-h="${i}"><span class="e">${esc(tokText(h.t))}</span><span class="r">= ${esc(valText(h.v))}</span></button></li>`).join(''):'<li class="empty">아직 계산한 기록이 없어요.</li>';
+}
+
+/* ---- actions ---- */
+const STARTS_WITH_ANS=new Set(['op','pow','xroot','npr','ncr','post']);
+function ins(t){
+ st.line2=null;
+ if(st.res||st.err){st.toks=STARTS_WITH_ANS.has(t.k)&&!st.err?[T.c('ans','Ans')]:[];st.cur=st.toks.length;st.res=false;st.err=''}
+ st.toks.splice(st.cur,0,t);st.cur++;
+}
+function equals(){
+ st.line2=null;if(st.res&&!st.toks.length)return;
+ try{const v=evaluate(st.toks);st.ans=v;st.res=true;st.err='';st.disp='dec';
+  st.hist.unshift({t:st.toks.slice(),v});st.hist=st.hist.slice(0,30);renderHist();save();return true}
+ catch(e){st.err=e.message==='Math'?'Math':'Syntax';return false}
+}
+const VARK={neg:'A',dms:'B',hyp:'C',sin:'D',cos:'E',tan:'F',rp:'X',sd:'Y',mp:'M'};
+function trig(f){const sh=st.shift;let n=f;if(st.hyp){n=(sh?'a':'')+f+'h'}else if(sh)n='a'+f;st.hyp=false;ins(T.fn(n,FD[n]))}
+const KEYS={
+ shift:{l:'SHIFT',c:'sh',a:()=>{st.shift=!st.shift;st.alpha=false;return'keep'}},
+ alpha:{l:'ALPHA',c:'al',a:()=>{st.alpha=!st.alpha;st.shift=false;return'keep'}},
+ left:{l:'◀',c:'arr',a:()=>{if(st.res||st.err){st.res=false;st.err='';st.cur=st.toks.length}else st.cur=Math.max(0,st.cur-1);st.line2=null}},
+ right:{l:'▶',c:'arr',a:()=>{if(st.res||st.err){st.res=false;st.err='';st.cur=0}else st.cur=Math.min(st.toks.length,st.cur+1);st.line2=null}},
+ mode:{l:'MODE',s:'CLR',a:()=>{st.mode={D:'R',R:'G',G:'D'}[st.mode];save()},sa:()=>{for(const k in st.vars)st.vars[k]=0;st.line2='<span class="err">Mem Clear</span>';save()}},
+ inv:{l:'x⁻¹',s:'x!',a:()=>ins(T.post('inv','⁻¹')),sa:()=>ins(T.post('fact','!'))},
+ ncr:{l:'nCr',s:'nPr',a:()=>ins(T.x('ncr','C')),sa:()=>ins(T.x('npr','P'))},
+ sqrt:{l:'√',s:'∛',a:()=>ins(T.fn('sqrt',FD.sqrt)),sa:()=>ins(T.fn('cbrt',FD.cbrt))},
+ sq:{l:'x²',s:'x³',a:()=>ins(T.post('sq','²')),sa:()=>ins(T.post('cube','³'))},
+ pow:{l:'^',s:'ˣ√',a:()=>ins(T.x('pow','^')),sa:()=>ins(T.x('xroot','ˣ√'))},
+ log:{l:'log',s:'10ˣ',a:()=>ins(T.fn('log',FD.log)),sa:()=>ins(T.fn('exp10',FD.exp10))},
+ ln:{l:'ln',s:'eˣ',a:()=>ins(T.fn('ln',FD.ln)),sa:()=>ins(T.fn('exp',FD.exp))},
+ neg:{l:'(−)',al:'A',a:()=>ins(T.x('neg','−'))},
+ dms:{l:'°′″',al:'B',a:()=>{if(st.res)st.disp=st.disp==='dms'?'dec':'dms'}},
+ hyp:{l:'hyp',al:'C',a:()=>{st.hyp=!st.hyp;return'keepShift'}},
+ sin:{l:'sin',s:'sin⁻¹',al:'D',a:()=>trig('sin'),sa:()=>trig('sin')},
+ cos:{l:'cos',s:'cos⁻¹',al:'E',a:()=>trig('cos'),sa:()=>trig('cos')},
+ tan:{l:'tan',s:'tan⁻¹',al:'F',a:()=>trig('tan'),sa:()=>trig('tan')},
+ rcl:{l:'RCL',s:'STO',a:()=>{st.rcl=true;st.sto=false;return'keep'},sa:()=>{st.sto=true;st.rcl=false;return'keep'}},
+ sd:{l:'S⇔D',al:'Y',a:()=>{if(st.res)st.disp=st.disp==='frac'?'dec':'frac'}},
+ lp:{l:'(',a:()=>ins(T.x('lp','('))},
+ rp:{l:')',al:'X',a:()=>ins(T.x('rp',')'))},
+ mp:{l:'M+',s:'M−',al:'M',a:()=>mplus(1),sa:()=>mplus(-1)},
+ d7:{l:'7',a:()=>ins(T.d('7'))},d8:{l:'8',a:()=>ins(T.d('8'))},d9:{l:'9',a:()=>ins(T.d('9'))},
+ del:{l:'DEL',c:'red',a:()=>{st.line2=null;if(st.err||st.res){st.err='';st.res=false;st.cur=st.toks.length;return}if(st.cur>0){st.toks.splice(st.cur-1,1);st.cur--}}},
+ ac:{l:'AC',c:'red',a:()=>{st.toks=[];st.cur=0;st.res=false;st.err='';st.hyp=false;st.line2=null}},
+ d4:{l:'4',a:()=>ins(T.d('4'))},d5:{l:'5',a:()=>ins(T.d('5'))},d6:{l:'6',a:()=>ins(T.d('6'))},
+ mul:{l:'×',c:'op',a:()=>ins(T.op('*','×'))},div:{l:'÷',c:'op',a:()=>ins(T.op('/','÷'))},
+ d1:{l:'1',a:()=>ins(T.d('1'))},d2:{l:'2',a:()=>ins(T.d('2'))},d3:{l:'3',a:()=>ins(T.d('3'))},
+ add:{l:'+',c:'op',a:()=>ins(T.op('+','+'))},sub:{l:'−',c:'op',a:()=>ins(T.op('-','−'))},
+ d0:{l:'0',s:'Rnd',a:()=>ins(T.d('0')),sa:()=>{st.ans=Number(st.ans.toPrecision(10));st.res=true;st.err='';st.line2=null;save()}},
+ dot:{l:'.',s:'Ran#',a:()=>ins(T.d('.')),sa:()=>ins(T.c('ran','Ran#'))},
+ exp:{l:'EXP',c:'sm',s:'π',a:()=>ins(T.d('E')),sa:()=>ins(T.c('pi','π'))},
+ ans:{l:'Ans',c:'sm',s:'e',a:()=>ins(T.c('ans','Ans')),sa:()=>ins(T.c('e','e'))},
+ eq:{l:'=',c:'op',s:'%',a:()=>equals(),sa:()=>ins(T.post('pct','%'))},
+};
+function mplus(sign){
+ if(!st.res&&st.toks.length&&!equals())return;
+ st.vars.M+=sign*st.ans;save();
+}
+/* ---- sound + light ---- */
+let sound=true;try{sound=localStorage.getItem('sci2snd')!=='0'}catch(e){}
+const SAY={shift:'시프트',alpha:'알파',left:'왼쪽',right:'오른쪽',mode:'모드',inv:'역수',ncr:'조합',sqrt:'루트',sq:'제곱',pow:'거듭제곱',log:'로그',ln:'자연로그',neg:'음수',dms:'도 분 초',hyp:'쌍곡선',sin:'사인',cos:'코사인',tan:'탄젠트',rcl:'리콜',sd:'분수 소수 전환',lp:'괄호 열고',rp:'괄호 닫고',mp:'메모리 더하기',d0:'영',d1:'일',d2:'이',d3:'삼',d4:'사',d5:'오',d6:'육',d7:'칠',d8:'팔',d9:'구',del:'지우기',ac:'전체 지우기',mul:'곱하기',div:'나누기',add:'더하기',sub:'빼기',dot:'점',exp:'지수',ans:'앤서',eq:'는'};
+const SAYS={mode:'메모리 초기화',inv:'팩토리얼',ncr:'순열',sqrt:'세제곱근',sq:'세제곱',pow:'거듭제곱근',log:'십의 거듭제곱',ln:'이의 거듭제곱',sin:'아크사인',cos:'아크코사인',tan:'아크탄젠트',rcl:'저장',mp:'메모리 빼기',d0:'반올림',dot:'난수',exp:'파이',ans:'자연상수 이',eq:'퍼센트'};
+function speak(t){if(!sound||!t||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=1.2;const v=speechSynthesis.getVoices().find(v=>/^ko/i.test(v.lang));if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
+const sayNum=v=>{const f=fmt(v);let s=f.m.replace('-','마이너스 ');return f.e?`${s} 곱하기 10의 ${f.e.replace('-','마이너스 ')}승`:s};
+function flash(id){
+ const b=document.querySelector(`[data-k="${id}"]`);
+ for(const el of [b,$('led'),$('lcd')]){if(!el)continue;const c=el.id==='lcd'?'flash':el.id==='led'?'on':'glow';el.classList.remove(c);void el.offsetWidth;el.classList.add(c)}
+}
+const sndBtn=$('snd');
+const setSnd=()=>{sndBtn.setAttribute('aria-pressed',sound);sndBtn.textContent=sound?'소리 켜짐':'소리 꺼짐'};
+sndBtn.addEventListener('click',e=>{e.stopPropagation();sound=!sound;try{localStorage.setItem('sci2snd',sound?'1':'0')}catch(_){}if(!sound&&'speechSynthesis' in window)speechSynthesis.cancel();else speak('소리 켜짐');setSnd()});
+setSnd();
+function press(id){
+ const k=KEYS[id];if(!k)return;
+ flash(id);
+ const word=(st.sto||st.rcl)&&VARK[id]?VARK[id]:st.alpha&&k.al?k.al:st.shift&&SAYS[id]?SAYS[id]:SAY[id];
+ const r0=pressInner(id,k);
+ if(id==='eq'&&!st.shift0){speak(st.err?'오류':`는 ${sayNum(st.ans)}`)}
+ else speak(word);
+ return r0;
+}
+function pressInner(id,k){
+ st.shift0=st.shift;
+ if((st.sto||st.rcl)&&id!=='shift'&&id!=='alpha'){
+  const v=VARK[id];
+  if(v){if(st.sto){st.vars[v]=st.ans;st.line2=`<span class="err">Ans→${v}</span>`;save()}else{st.ans=st.vars[v];st.toks=[T.c('var:'+v,v)];st.cur=1;st.res=true;st.err='';st.disp='dec';st.line2=null}}
+  st.sto=st.rcl=false;st.shift=st.alpha=false;render();return;
+ }
+ let r;
+ if(st.alpha&&k.al){ins(T.c('var:'+k.al,k.al))}
+ else if(st.shift&&k.sa){r=k.sa()}
+ else r=k.a();
+ if(r!=='keep'&&r!=='keepShift'){st.shift=false;st.alpha=false}
+ render();
+}
+/* ---- build keys ---- */
+function cell(id){const k=KEYS[id];return`<div class="kc"><div class="lab"><span class="s">${k.s||''}</span><span class="a">${k.al||''}</span></div><button class="k ${k.c||''}" data-k="${id}" aria-label="${k.l}">${k.l}</button></div>`}
+$('top').innerHTML=['shift','alpha','left','right','mode'].map(cell).join('');
+$('fn').innerHTML=['inv','ncr','sqrt','sq','pow','log','ln','neg','dms','hyp','sin','cos','tan','rcl','sd','lp','rp','mp'].map(cell).join('');
+$('num').innerHTML=['d7','d8','d9','del','ac','d4','d5','d6','mul','div','d1','d2','d3','add','sub','d0','dot','exp','ans','eq'].map(cell).join('');
+$('calc').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)press(b.dataset.k)});
+$('hist').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;const h=st.hist[+b.dataset.h];st.toks=h.t.slice();st.cur=st.toks.length;st.ans=h.v;st.res=true;st.err='';st.disp='dec';st.line2=null;render()});
+$('clrHist').addEventListener('click',()=>{st.hist=[];save();renderHist()});
+const KB={'0':'d0','1':'d1','2':'d2','3':'d3','4':'d4','5':'d5','6':'d6','7':'d7','8':'d8','9':'d9','.':'dot','+':'add','-':'sub','*':'mul','x':'mul','/':'div','^':'pow','(':'lp',')':'rp','Enter':'eq','=':'eq','Backspace':'del','Escape':'ac','Delete':'ac','ArrowLeft':'left','ArrowRight':'right'};
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='!'){ins(T.post('fact','!'));render();e.preventDefault();return}
+ if(e.key==='%'){ins(T.post('pct','%'));render();e.preventDefault();return}
+ const id=KB[e.key];if(!id)return;e.preventDefault();
+ const b=document.querySelector(`[data-k="${id}"]`);if(b){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),110)}
+ st.shift=st.alpha=false;press(id)});
+render();renderHist();
+}
+</script>
+</body>
+</html>
