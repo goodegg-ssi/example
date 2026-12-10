@@ -1,1 +1,876 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>흙막이 설계</title>
+<meta name="claude:search" content="가설 흙막이(엄지말뚝+토류판, 버팀보) 설계 웹앱. 지층과 지보재를 입력하면 단계별 탄소성보 또는 관용법 해석, 부재·근입장·히빙·보일링 검토를 수행한다. 단면도와 토압·변위·모멘트·전단력도를 같은 깊이 축으로 보여주고, 계산식을 대입값과 함께 계산서로 정리해 PDF와 엑셀로 저장한다. SUNEX 같은 흙막이 구조계산 프로그램 형태.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE: 실무 구조계산서 — 정밀하고 차분하게, 판정은 분명하게
+   IDEA: 도면 한 장 위에 계산서 — 단면도 옆에 같은 깊이 축으로 정렬한 결과도
+   PICTURE: 흙막이 단면(지층·수위·엄지말뚝·버팀보) + 토압·변위·모멘트·전단 분포 스트립
+   COLOUR and TYPE: 종이 흰색·먹색, 지층 흙빛, 강재 청색, N.G 적색 / IBM Plex Sans KR
+   LAYOUT: 좌 입력 패널 고정, 우 도해·계산서·요약 탭 / 1000px 미만은 네 개 탭 전환 */
+:root{color-scheme:light dark;--bg:light-dark(#f3f2ee,#111315);--pap:light-dark(#fff,#1a1d21);--ink:light-dark(#17202a,#e6e8eb);--mut:light-dark(#5d6873,#9aa4ae);--line:light-dark(#dedbd2,#2e3339);--st:light-dark(#1f5fbf,#79a8ff);--ng:light-dark(#c62f1c,#ff7f6b);--wn:light-dark(#a8620a,#f0a640);--soft:light-dark(#edf2fb,#1c2533)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+button,.btn{font:inherit;font-size:15px;height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--pap);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:disabled{opacity:.4;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,.btn:focus-within{outline:2px solid var(--st);outline-offset:1px}
+.pri{background:var(--st);border-color:var(--st);color:#fff}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:20;background:var(--pap);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px max(2vw,12px)}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}.brand b{font-size:19px;letter-spacing:-.01em;display:block;line-height:1.2}.brand span{font-size:13px;color:var(--mut)}
+.mark{width:34px;height:34px;flex:none}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.tabs{display:flex;gap:4px;padding:8px max(2vw,12px) 0;background:var(--bg);position:sticky;top:var(--hh,64px);z-index:15;overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;height:42px;color:var(--mut);font-weight:500}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--st)}
+.stat{padding:8px max(2vw,12px);font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-bottom:1px solid var(--line)}
+.pill{font-weight:700;font-size:13px;padding:2px 10px;border-radius:99px;color:#fff;background:var(--st)}.pill.ng{background:var(--ng)}
+.stat .wn{color:var(--wn);flex-basis:100%;font-size:13px}
+.app{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:14px max(2vw,12px) 80px;max-width:1500px;margin:0 auto}
+.pane{display:none}.pane.on{display:block}
+@media(min-width:1000px){.app{grid-template-columns:390px minmax(0,1fr)}#p-in{display:block!important;position:sticky;top:calc(var(--hh,64px) + 96px);max-height:calc(100vh - var(--hh,64px) - 110px);overflow:auto;padding-right:6px}.tabs [data-t=in]{display:none}}
+@media(max-width:999px){.top{position:static}.tabs{top:0}.acts{flex-wrap:nowrap;overflow-x:auto;width:100%}.acts>*{flex:none}.cs{scroll-margin-top:110px}}
+@media(max-width:600px){.acts button,.acts .btn{font-size:14px;padding:0 10px;height:40px}.brand b{font-size:17px}.mhint{display:block!important}}
+</style>
+<header class="top">
+  <div class="brand"><svg class="mark" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="7" fill="#1f5fbf"/><path d="M6 9h22M6 9v19h8V16h14" stroke="#fff" stroke-width="2.4" fill="none"/><path d="M15 13h13M15 20h13" stroke="#cfe0ff" stroke-width="2"/></svg>
+    <div><b>흙막이 설계</b><span id="pn">계산 준비 중</span></div></div>
+  <div class="acts">
+    <button id="bUndo" aria-label="되돌리기" title="되돌리기">↶</button><button id="bRedo" aria-label="다시 실행" title="다시 실행">↷</button>
+    <button id="bPdf" class="pri">PDF 저장</button><button id="bXls">엑셀 저장</button>
+    <button id="bSave">프로젝트 저장</button><label class="btn">불러오기<input type="file" id="fLoad" accept=".json,application/json" hidden></label>
+  </div>
+</header>
+<nav class="tabs" role="tablist"><button data-t="in" role="tab">입력</button><button data-t="fig" role="tab">도해·결과</button><button data-t="calc" role="tab">계산서</button><button data-t="sum" role="tab">요약</button></nav>
+<div id="stat" class="stat" aria-live="polite"></div>
 
+<main class="app">
+<style>
+details{background:var(--pap);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}
+summary{font-weight:600;padding:12px 14px;cursor:pointer;list-style-position:inside}
+details>:not(summary){margin:0 14px 14px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.fld.w,.chk.w{grid-column:1/-1}
+.fld label{display:block;font-size:13px;color:var(--mut);margin-bottom:3px}
+.iw{position:relative}.iw span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:13px;pointer-events:none}
+input,select{width:100%;height:42px;font:inherit;font-size:16px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--pap);color:var(--ink)}
+.iw input{padding-right:52px}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:42px}.chk input{width:20px;height:20px}
+.tin{border-collapse:collapse;width:100%;min-width:560px}.tin th{font-size:12px;color:var(--mut);font-weight:500;text-align:left;padding:0 3px 4px}.tin td{padding:2px 3px}.tin input{height:40px;padding:4px 6px;min-width:62px}.tin td:first-child input{min-width:96px}.tin .c{text-align:center;color:var(--mut)}
+#stt{}.tin:has(#stt){min-width:320px}
+.x{width:40px;padding:0;justify-content:center;color:var(--ng)}
+.add{margin:8px 0 12px;border-style:dashed;color:var(--st)}
+.row{display:flex;gap:8px;margin:6px 0}.note{font-size:13px;color:var(--mut);margin:8px 0}
+</style>
+<aside id="p-in" class="pane" aria-label="입력"><div id="form"></div></aside>
+
+<style>
+.card{background:var(--pap);border:1px solid var(--line);border-radius:10px;padding:14px}
+.stgbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:10px}
+.stgbar input{flex:1 1 220px;height:44px;padding:0;accent-color:var(--st);border:0;background:none}
+#stgL{font-weight:600;font-size:15px}
+.strip svg{display:block;width:100%;height:auto;min-width:760px;max-width:1080px}
+.dt{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}.dt th,.dt td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+.dt thead th{font-size:12.5px;color:var(--mut);font-weight:500;white-space:nowrap}
+.dt tbody th{width:9.5em;color:var(--mut);font-weight:500}
+.dt.num td,.dt td.r{text-align:right;white-space:nowrap}.dt.num td:first-child,.dt.num td:nth-child(2){text-align:left}
+#stab tr{cursor:pointer}#stab th:not(:first-child){text-align:right}#stab tr.sel td{background:var(--soft);font-weight:600}
+h2{font-size:22px;margin:4px 0 14px;letter-spacing:-.01em;text-wrap:balance}
+</style>
+<section id="p-fig" class="pane" aria-label="도해·결과">
+  <div class="card">
+    <div class="stgbar"><span id="stgL">단계</span><input type="range" id="stg" min="0" max="0" value="0" aria-label="굴착 단계"></div>
+    <div class="scroll strip" id="strip"></div><p class="note mhint" style="display:none">결과도는 옆으로 밀어서 보세요.</p>
+  </div>
+  <div class="card" style="margin-top:14px"><h2>단계별 해석 요약</h2><div class="scroll"><table class="dt" id="stab"></table></div><p class="note">행을 누르면 해당 단계 도해로 바뀝니다. 휨모멘트·전단력은 엄지말뚝 1본 기준, 토압은 단위폭(kPa) 기준입니다.</p></div>
+</section>
+
+<style>
+#calc{background:var(--pap);border:1px solid var(--line);border-radius:10px;padding:6px 18px 18px}
+.toc{display:flex;gap:6px;padding:10px 0;margin-bottom:6px}.toc a{flex:none;font-size:14px;color:var(--st);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:6px 12px;background:var(--pap)}
+.cs{padding-top:8px;border-top:2px solid var(--ink);margin-top:22px;scroll-margin-top:170px}.cs:first-child{margin-top:8px}
+.cs h3{font-size:18px;margin:4px 0 8px}
+.ci{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:14px 0}
+.ci h4{font-size:15px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.katex-display{margin:.45em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0;text-align:left}.katex-display>.katex{text-align:left;font-size:1.05em}
+.tex{font-size:12px;white-space:pre-wrap;color:var(--mut)}
+.bd{font-size:12px;font-weight:700;padding:1px 8px;border-radius:5px;color:#fff;background:var(--st)}.bd.ng{background:var(--ng)}
+.bar{display:inline-block;width:56px;height:6px;border-radius:3px;background:var(--line);margin-right:6px;vertical-align:middle;overflow:hidden}.bar i{display:block;height:100%;background:var(--st)}.bar i.w{background:var(--wn)}.bar i.n{background:var(--ng)}
+tr[data-go]{cursor:pointer}tr[data-go]:hover td{background:var(--soft)}
+</style>
+<section id="p-calc" class="pane" aria-label="계산서">
+  <nav class="toc scroll"><a href="#c-cond">설계조건</a><a href="#c-ep">토압</a><a href="#c-res">벽체해석</a><a href="#c-pile">엄지말뚝</a><a href="#c-lag">토류판</a><a href="#c-wale">띠장</a><a href="#c-strut">버팀보</a><a href="#c-emb">근입장</a><a href="#c-heave">저면안정</a><a href="#c-end">결과</a></nav>
+  <div id="calc"></div>
+</section>
+
+<style>
+#sum{background:var(--pap);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;margin-bottom:12px}
+.tiles>div{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
+.tiles span{font-size:13px;color:var(--mut);display:block}.tiles b{font-size:clamp(26px,4vw,34px);line-height:1.15;display:block;margin:4px 0}.tiles small{font-size:14px;font-weight:500;color:var(--mut);margin-left:4px}.tiles em{font-style:normal;font-size:13px;color:var(--mut)}
+</style>
+<section id="p-sum" class="pane" aria-label="요약"><div id="sum"></div></section>
+</main>
+
+<style>
+#toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,calc(100% + 40px));visibility:hidden;background:var(--ink);color:var(--pap);padding:10px 14px;border-radius:10px;display:flex;gap:12px;align-items:center;font-size:14px;z-index:50;transition:transform .25s;max-width:calc(100vw - 24px)}
+#toast.on{transform:translate(-50%,0);visibility:visible}#toast button{height:34px;background:none;color:inherit;border-color:currentColor}
+.repbox{position:fixed;left:-12000px;top:0}
+.rep{width:100%;background:#fff;color:#111;font-size:12px;padding:4px;--ink:#111;--mut:#555;--line:#ccc;--st:#1f5fbf;--ng:#c62f1c;--pap:#fff;--soft:#eef}
+.rep .cover{border-bottom:3px solid #111;margin-bottom:16px;padding-bottom:10px}.rep .cover p{margin:0;color:#555}.rep h1{font-size:26px;margin:4px 0 10px}
+.rep .fig-r svg{width:100%;height:auto}.rep .katex-display{overflow:visible}.rep .bar{display:none}.rep .dt{font-size:11px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut);white-space:normal}.stack td:empty{display:none}}
+</style>
+<div id="toast" role="status"></div>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script>
+const setHH=()=>document.documentElement.style.setProperty('--hh',document.querySelector('.top').offsetHeight+'px');setHH();addEventListener('resize',setHH);
+</script>
+<script>
+// ===== 흙막이 계산 엔진 (DOM 무관) =====
+const GW = 9.81, E_ST = 2.05e8; // kN/m3, kN/m2
+// KS H형강 단면성능 (A cm2, I cm4, Z cm3, r cm, w kg/m)
+const SEC = {
+  'H-250×250×9×14': { h: 250, b: 250, tw: 9, tf: 14, A: 92.18, Ix: 10800, Zx: 867, rx: 10.8, ry: 6.29, w: 72.4 },
+  'H-294×200×8×12': { h: 294, b: 200, tw: 8, tf: 12, A: 72.38, Ix: 11300, Zx: 771, rx: 12.5, ry: 4.71, w: 56.8 },
+  'H-300×300×10×15': { h: 300, b: 300, tw: 10, tf: 15, A: 119.8, Ix: 20400, Zx: 1360, rx: 13.1, ry: 7.51, w: 94.0 },
+  'H-350×350×12×19': { h: 350, b: 350, tw: 12, tf: 19, A: 173.9, Ix: 40300, Zx: 2300, rx: 15.2, ry: 8.84, w: 137 },
+  'H-400×400×13×21': { h: 400, b: 400, tw: 13, tf: 21, A: 218.7, Ix: 66600, Zx: 3330, rx: 17.5, ry: 10.1, w: 172 }
+};
+const DEF = () => ({
+  proj: { name: '○○ 신축공사 흙막이', sec: 'A-A 단면', eng: '', date: '' },
+  H: 10, D: 4, B: 20, q: 13, gwl: 6.5, water: false, exc: 0.5,
+  method: 'ep', ep: 'sand', tpc: 0.3,
+  layers: [
+    { n: '매립층', t: 2.5, g: 18, gs: 19, c: 0, phi: 25, kh: 8000 },
+    { n: '퇴적층(모래)', t: 4.5, g: 18, gs: 19, c: 0, phi: 30, kh: 15000 },
+    { n: '풍화토', t: 5, g: 19, gs: 20, c: 15, phi: 32, kh: 30000 },
+    { n: '풍화암', t: 10, g: 21, gs: 22, c: 40, phi: 35, kh: 80000 }
+  ],
+  pile: { sec: 'H-300×300×10×15', s: 1.8, bw: 0.6 },
+  lag: { t: 80, fb: 13.5, fv: 1.05 },
+  struts: [{ z: 1.5, P0: 0 }, { z: 4.5, P0: 0 }, { z: 7.5, P0: 0 }],
+  strut: { sec: 'H-300×300×10×15', Ls: 3.0, kL: 6.0, temp: 120, wv: 5 },
+  wale: { sec: 'H-300×300×10×15', mc: 8 },
+  steel: { fa: 140, fb: 140, fv: 80, inc: 1.5 },
+  fs: { emb: 1.2, heave: 1.5, boil: 1.5 }
+});
+
+const rad = d => d * Math.PI / 180;
+const Ka = p => Math.tan(rad(45 - p / 2)) ** 2;
+const Kp = p => Math.tan(rad(45 + p / 2)) ** 2;
+const K0 = p => 1 - Math.sin(rad(p));
+
+function prof(layers) {
+  let top = 0;
+  return layers.map(l => { const o = { ...l, top, bot: top + l.t }; top += l.t; return o; });
+}
+function layerAt(L, z) { for (const l of L) if (z < l.bot - 1e-9) return l; return L[L.length - 1]; }
+// z0~z 연직응력 (water=true: 유효응력, false: 전응력)
+function sigv(L, z0, z, gw, water) {
+  if (z <= z0) return 0;
+  const pts = [...L.map(l => l.bot), gw].filter(p => p > z0 && p < z).sort((a, b) => a - b);
+  pts.push(z);
+  let s = 0, a = z0;
+  for (const b of pts) {
+    const m = (a + b) / 2, l = layerAt(L, m);
+    const g = m > gw ? (water ? l.gs - GW : l.gs) : l.g;
+    s += g * (b - a); a = b;
+  }
+  return s;
+}
+
+function compute(S) {
+  const warn = [];
+  const H = +S.H, D = +S.D, Lt = H + D;
+  if (!(H > 0) || !(D > 0)) return { err: '굴착깊이와 근입깊이는 0보다 커야 합니다.' };
+  if (!S.layers.length) return { err: '지층을 1개 이상 입력하세요.' };
+  const L = prof(S.layers);
+  if (L[L.length - 1].bot < Lt) warn.push(`지층 총두께 ${L[L.length - 1].bot.toFixed(1)} m가 벽체 길이 ${Lt.toFixed(1)} m보다 짧아 최하부 지층을 연장 적용했습니다.`);
+  const ps = SEC[S.pile.sec], ss = SEC[S.strut.sec], ws = SEC[S.wale.sec];
+  const s = +S.pile.s, f = Math.min(1, S.pile.bw / s);
+  const water = !!S.water, gw = +S.gwl;
+  const sts = S.struts.map((x, k) => ({ ...x, k0: k })).filter(x => x.z > 0 && x.z < H).sort((a, b) => a.z - b.z);
+  if (sts.length < S.struts.length) warn.push('굴착깊이 범위 밖의 버팀보는 해석에서 제외했습니다.');
+  const lay = z => layerAt(L, z);
+  const back = z => {
+    const l = lay(z), sv = S.q + sigv(L, 0, z, gw, water), u = water ? GW * Math.max(0, z - gw) : 0;
+    const ka = Ka(l.phi);
+    return { l, sv, u, ka, pa: Math.max(0, ka * sv - 2 * l.c * Math.sqrt(ka)), pp: Kp(l.phi) * sv + 2 * l.c * Math.sqrt(Kp(l.phi)) };
+  };
+  const front = (z, He) => {
+    const gf = Math.max(He, gw), l = lay(z), sv = sigv(L, He, z, gf, water), u = water ? GW * Math.max(0, z - gf) : 0;
+    const ka = Ka(l.phi), kp = Kp(l.phi);
+    return { l, sv, u, pa: Math.max(0, ka * sv - 2 * l.c * Math.sqrt(ka)), pp: kp * sv + 2 * l.c * Math.sqrt(kp), p0: K0(l.phi) * sv };
+  };
+
+  // ---- 유한요소 격자 ----
+  const n = Math.max(20, Math.round(Lt / 0.1) + 1), dz = Lt / (n - 1);
+  const zs = Array.from({ length: n }, (_, i) => i * dz);
+  const ov = (i, a, b) => { const lo = Math.max(0, zs[i] - dz / 2), hi = Math.min(Lt, zs[i] + dz / 2); return Math.max(0, Math.min(hi, b) - Math.max(lo, a)); };
+  const EI = E_ST * ps.Ix * 1e-8 / s;
+  const ks = E_ST * ss.A * 1e-4 / (S.B / 2) / S.strut.Ls;
+  const BK = beamK(n, dz, EI);
+  const pbk = zs.map(z => back(z));
+
+  function epSolve(He, inst) {
+    const N = 2 * n;
+    const Wb = zs.map((z, i) => ov(i, 0, He) + ov(i, He, Lt) * f);
+    const Wf = zs.map((z, i) => ov(i, He, Lt) * f);
+    const F0 = new Float64Array(N);
+    const fn = [];
+    for (let i = 0; i < n; i++) {
+      F0[2 * i] += (pbk[i].pa + pbk[i].u) * Wb[i];
+      if (Wf[i] > 0) {
+        const fr = front(Math.max(zs[i], He + 1e-6), He);
+        F0[2 * i] -= fr.u * Wf[i];
+        fn.push({ i, W: Wf[i], kh: fr.l.kh * Wf[i], p0: fr.p0, pa: fr.pa, pp: fr.pp, u: fr.u, st: 0 });
+      }
+    }
+    let x = null, it = 0;
+    for (; it < 80; it++) {
+      const K = BK.slice(), F = F0.slice();
+      for (let i = 0; i < n; i++) K[(2 * i) * N + 2 * i] += 1e-2;
+      for (const q of fn) {
+        const d = 2 * q.i;
+        if (q.st === 0) { K[d * N + d] += q.kh; F[d] -= q.p0 * q.W; }
+        else F[d] -= (q.st > 0 ? q.pp : q.pa) * q.W;
+      }
+      for (const t of inst) { const d = 2 * t.i; K[d * N + d] += ks; F[d] += ks * t.u0 - t.P0m; }
+      x = solveBand(K, F, N);
+      if (!x) break;
+      let ch = false;
+      for (const q of fn) {
+        const p = q.p0 + q.kh / q.W * x[2 * q.i];
+        const ns = p > q.pp ? 1 : p < q.pa ? -1 : 0;
+        if (ns !== q.st) { q.st = ns; ch = true; }
+      }
+      if (!ch) break;
+    }
+    const u = new Float64Array(n);
+    let bad = !x;
+    if (x) for (let i = 0; i < n; i++) { u[i] = x[2 * i]; if (!isFinite(u[i]) || Math.abs(u[i]) > 1) bad = true; }
+    const Rn = new Float64Array(n), pb = new Float64Array(n), pf = new Float64Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) { pb[i] = pbk[i].pa + pbk[i].u; Rn[i] = pb[i] * Wb[i]; }
+    let nPl = 0;
+    for (const q of fn) {
+      const p = q.st === 0 ? q.p0 + q.kh / q.W * u[q.i] : q.st > 0 ? q.pp : q.pa;
+      if (q.st > 0) nPl++;
+      pf[q.i] = p + q.u; Rn[q.i] -= (p + q.u) * q.W;
+    }
+    const sf = inst.map(t => { const Fm = ks * (u[t.i] - t.u0) + t.P0m; Rn[t.i] -= Fm; return { k: t.k, z: t.z, Fm }; });
+    const { M, V } = statics(Rn, dz);
+    return { u, M, V, pb, pf, sf, bad, it, nPl, nFr: fn.length };
+  }
+
+  let stages = [];
+  const result = { L, Lt, H, D, n, dz, zs, s, f, sts, ps, ss, ws, warn, EI, ks, method: S.method };
+  if (S.method === 'ep') {
+    const defs = sts.map((t, k) => ({ He: Math.min(t.z + S.exc, H), act: k }));
+    defs.push({ He: H, act: sts.length });
+    const inst = []; let uPrev = null;
+    for (const d of defs) {
+      while (inst.length < d.act) {
+        const t = sts[inst.length], i = Math.round(t.z / dz);
+        inst.push({ i, z: t.z, k: inst.length, u0: uPrev ? uPrev[i] : 0, P0m: (t.P0 || 0) / S.strut.Ls });
+      }
+      const r = epSolve(d.He, inst);
+      stages.push({ ...r, He: d.He, nInst: inst.length });
+      uPrev = r.u;
+    }
+    if (stages.some(x => x.bad)) warn.push('일부 단계에서 근입부 수동저항이 부족해 해가 불안정합니다. 근입깊이나 지보재를 늘리세요.');
+  } else {
+    if (!sts.length) return { err: '관용법은 버팀보가 1단 이상 필요합니다.' };
+    stages = [convSolve()];
+  }
+  result.stages = stages;
+
+  // 관용법: 경험토압 + 연속보(가상지점 = 굴착저면)
+  function convSolve() {
+    const nH = Math.round(H / dz) + 1, N = 2 * nH;
+    let kaS = 0; L.forEach(l => { const a = Math.min(l.top, H), b = Math.min(l.bot, H); kaS += Ka(l.phi) * (b - a); });
+    const lastL = L[L.length - 1]; if (lastL.bot < H) kaS += Ka(lastL.phi) * (H - lastL.bot);
+    const kaA = kaS / H, gA = sigv(L, 0, H, gw, water) / H;
+    const pk = S.ep === 'sand' ? 0.65 * kaA * gA * H : S.tpc * gA * H;
+    const pe = z => {
+      let p = pk;
+      if (S.ep !== 'sand') p = z < 0.25 * H ? pk * z / (0.25 * H) : z > 0.75 * H ? pk * (H - z) / (0.25 * H) : pk;
+      return p + kaA * S.q;
+    };
+    const K = beamK(nH, dz, EI), F = new Float64Array(N);
+    const pb = new Float64Array(n), pf = new Float64Array(n).fill(NaN);
+    for (let i = 0; i < nH; i++) {
+      const W = ov(i, 0, H) || dz / 2;
+      pb[i] = pe(zs[i]) + pbk[i].u; F[2 * i] += pb[i] * W;
+    }
+    const sup = sts.map((t, k) => ({ i: Math.round(t.z / dz), k, z: t.z })); sup.push({ i: nH - 1, k: -1, z: H });
+    const KR = 1e9;
+    for (const p of sup) K[2 * p.i * N + 2 * p.i] += KR;
+    const x = solveBand(K, F, N);
+    const Rn = new Float64Array(n);
+    for (let i = 0; i < nH; i++) Rn[i] = F[i * 2];
+    const u = new Float64Array(n);
+    // F는 solve에서 변형되므로 다시 산정
+    for (let i = 0; i < nH; i++) Rn[i] = pb[i] * (ov(i, 0, H) || dz / 2);
+    const sf = []; let Rb = 0;
+    for (const p of sup) { const Fm = KR * x[2 * p.i]; Rn[p.i] -= Fm; if (p.k >= 0) sf.push({ k: p.k, z: p.z, Fm }); else Rb = Fm; }
+    const { M, V } = statics(Rn, dz);
+    for (let i = nH; i < n; i++) { M[i] = NaN; V[i] = NaN; pb[i] = NaN; }
+    return { u, M, V, pb, pf, sf, He: H, nInst: sts.length, bad: false, conv: { kaA, gA, pk, Rb } };
+  }
+
+  // ---- 단면력 포락 ----
+  const env = { Mm: 0, Vm: 0, um: 0, sF: sts.map(() => 0), pmax: 0 };
+  for (const st of stages) {
+    for (let i = 0; i < n; i++) {
+      if (isFinite(st.M[i])) env.Mm = Math.max(env.Mm, Math.abs(st.M[i]));
+      if (isFinite(st.V[i])) env.Vm = Math.max(env.Vm, Math.abs(st.V[i]));
+      env.um = Math.max(env.um, Math.abs(st.u[i]));
+    }
+    st.sf.forEach(t => { env.sF[t.k] = Math.max(env.sF[t.k], t.Fm); });
+  }
+  const fin = stages[stages.length - 1];
+  zs.forEach((z, i) => { if (z <= H + 1e-9 && isFinite(fin.pb[i])) env.pmax = Math.max(env.pmax, fin.pb[i]); });
+  result.env = env;
+
+  // ---- 부재 검토 ----
+  const st = S.steel, inc = st.inc;
+  const fba0 = st.fb * inc, fva0 = st.fv * inc;
+  const chk = [];
+  const add = (g, nm, v, a, u, id, inv) => { const r = inv ? a / v : v / a; chk.push({ g, nm, v, a, u, r, ok: r <= 1 + 1e-9, id }); };
+  // 엄지말뚝
+  const Aw = (ps.h - 2 * ps.tf) * ps.tw;
+  const pile = { M: env.Mm * s, V: env.Vm * s, Aw };
+  pile.fb = pile.M * 1000 / ps.Zx; pile.fv = pile.V * 1000 / Aw; pile.fba = fba0; pile.fva = fva0;
+  add('부재', '엄지말뚝 휨응력', pile.fb, pile.fba, 'MPa', 'c-pile');
+  add('부재', '엄지말뚝 전단응력', pile.fv, pile.fva, 'MPa', 'c-pile');
+  // 토류판
+  const lg = { L: s - ps.b / 1000, p: env.pmax, t: S.lag.t };
+  lg.M = lg.p * lg.L ** 2 / 8; lg.V = lg.p * lg.L / 2; lg.Z = 1000 * lg.t ** 2 / 6;
+  lg.fb = lg.M * 1e6 / lg.Z; lg.fv = 1.5 * lg.V * 1000 / (1000 * lg.t);
+  lg.treq = Math.sqrt(6 * lg.M * 1e6 / (1000 * S.lag.fb));
+  add('부재', '토류판 휨응력', lg.fb, S.lag.fb, 'MPa', 'c-lag');
+  add('부재', '토류판 전단응력', lg.fv, S.lag.fv, 'MPa', 'c-lag');
+  // 띠장, 버팀보
+  const Aww = (ws.h - 2 * ws.tf) * ws.tw;
+  const wale = [], strut = [];
+  const fcaF = l => (l <= 20 ? 140 : l <= 93 ? 140 - 0.82 * (l - 20) : 1.2e6 / (6700 + l * l));
+  sts.forEach((t, k) => {
+    const w = env.sF[k], Lw = S.strut.Ls;
+    const o = { k, z: t.z, w, L: Lw, M: w * Lw ** 2 / S.wale.mc, V: w * Lw / 2 };
+    o.fb = o.M * 1000 / ws.Zx; o.fv = o.V * 1000 / Aww; o.fba = fba0; o.fva = fva0;
+    wale.push(o);
+    add('부재', `띠장 ${k + 1}단 휨응력`, o.fb, o.fba, 'MPa', 'c-wale');
+    add('부재', `띠장 ${k + 1}단 전단응력`, o.fv, o.fva, 'MPa', 'c-wale');
+    const Lk = S.strut.kL;
+    const b = { k, z: t.z, Np: w * Lw, N: w * Lw + S.strut.temp, Lk };
+    b.wd = ss.w * 9.81 / 1000 + S.strut.wv; b.M = b.wd * Lk ** 2 / 8;
+    b.fc = b.N * 1000 / (ss.A * 100); b.lx = Lk * 100 / ss.rx; b.ly = Lk * 100 / ss.ry; b.lam = Math.max(b.lx, b.ly);
+    b.fca = fcaF(b.lam) * inc * st.fa / 140;
+    b.lb = Lk * 1000 / ss.b; b.fba = (b.lb <= 4.5 ? 140 : 140 - 2.4 * (b.lb - 4.5)) * inc * st.fb / 140;
+    b.fbc = b.M * 1000 / ss.Zx; b.fe = 1.2e6 / b.lx ** 2 * inc;
+    b.U = b.fc < b.fe ? b.fc / b.fca + b.fbc / (b.fba * (1 - b.fc / b.fe)) : 99;
+    strut.push(b);
+    add('부재', `버팀보 ${k + 1}단 조합응력`, b.U, 1, '', 'c-strut');
+  });
+  // 근입장
+  const embFs = DD => {
+    const LL = H + DD, zp = sts.length ? sts[sts.length - 1].z : null, h = 0.02;
+    const arm = z => zp === null ? LL - z : z - zp;
+    let Ma = 0, Mp = 0;
+    for (let z = (zp === null ? 0 : zp) + h / 2; z < LL; z += h) {
+      const b = back(z), w = z < H ? 1 : f;
+      Ma += (b.pa + b.u) * w * arm(z) * h;
+      if (z > H) { const fr = front(z, H); Mp += (fr.pp + fr.u) * f * arm(z) * h; }
+    }
+    return { Ma, Mp, Fs: Ma > 0 ? Mp / Ma : 99, zp };
+  };
+  const emb = embFs(D);
+  emb.Dreq = null;
+  for (let DD = 0.5; DD <= 40; DD += 0.1) { if (embFs(DD).Fs >= S.fs.emb) { emb.Dreq = Math.round(DD * 10) / 10; break; } }
+  add('안정', '근입장 안전율', emb.Fs, S.fs.emb, '', 'c-emb', true);
+  // 히빙 (Terzaghi)
+  const bl = lay(H + 1e-6);
+  let c1 = 0; L.forEach(l => { c1 += l.c * Math.max(0, Math.min(l.bot, H) - Math.min(l.top, H)); });
+  if (L[L.length - 1].bot < H) c1 += L[L.length - 1].c * (H - L[L.length - 1].bot);
+  c1 /= H;
+  const gt = sigv(L, 0, H, gw, false) / H;
+  const hv = { c2: bl.c, c1, gt, B: S.B, q: S.q, phi: bl.phi, na: !(bl.c > 0 && bl.phi <= 15) };
+  if (!hv.na) {
+    hv.den = gt * H + S.q - c1 * H / (0.7 * S.B);
+    hv.Fs = hv.den > 0 ? 5.7 * bl.c / hv.den : 99;
+    add('안정', '히빙 안전율', hv.Fs, S.fs.heave, '', 'c-heave', true);
+  }
+  // 보일링 (Terzaghi)
+  const bo = { na: !(gw < H) };
+  if (!bo.na) {
+    bo.dh = H - gw; bo.gp = bl.gs - GW; bo.Fs = 2 * bo.gp * D / (GW * bo.dh);
+    add('안정', '보일링 안전율', bo.Fs, S.fs.boil, '', 'c-boil', true);
+  }
+  Object.assign(result, { pile, lg, wale, strut, emb, hv, bo, chk, back, front, Kfun: { Ka, Kp, K0 } });
+  return result;
+}
+
+function beamK(n, L, EI) {
+  const N = 2 * n, K = new Float64Array(N * N), c = EI / L ** 3;
+  const k = [[12, 6 * L, -12, 6 * L], [6 * L, 4 * L * L, -6 * L, 2 * L * L], [-12, -6 * L, 12, -6 * L], [6 * L, 2 * L * L, -6 * L, 4 * L * L]];
+  for (let e = 0; e < n - 1; e++) {
+    const d = [2 * e, 2 * e + 1, 2 * e + 2, 2 * e + 3];
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) K[d[a] * N + d[b]] += c * k[a][b];
+  }
+  return K;
+}
+function solveBand(K, F, N) {
+  const hb = 3;
+  for (let k = 0; k < N; k++) {
+    const p = K[k * N + k]; if (!(Math.abs(p) > 1e-14)) return null;
+    const m = Math.min(k + hb, N - 1);
+    for (let i = k + 1; i <= m; i++) {
+      const fc = K[i * N + k] / p; if (!fc) continue;
+      for (let j = k; j <= m; j++) K[i * N + j] -= fc * K[k * N + j];
+      F[i] -= fc * F[k];
+    }
+  }
+  const x = new Float64Array(N);
+  for (let k = N - 1; k >= 0; k--) {
+    let s = F[k]; const m = Math.min(k + hb, N - 1);
+    for (let j = k + 1; j <= m; j++) s -= K[k * N + j] * x[j];
+    x[k] = s / K[k * N + k];
+  }
+  return x;
+}
+function statics(Rn, dz) {
+  const n = Rn.length, M = new Float64Array(n), V = new Float64Array(n);
+  V[0] = Rn[0];
+  for (let i = 1; i < n; i++) { M[i] = M[i - 1] + V[i - 1] * dz; V[i] = V[i - 1] + Rn[i]; }
+  return { M, V };
+}
+if (typeof module !== 'undefined') module.exports = { compute, DEF, SEC };
+
+</script>
+<script>
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const n = (x, d = 2) => (isFinite(x) ? (+x).toFixed(d) : '-');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const LS = 'retwall-design-v1';
+let S; try { S = JSON.parse(localStorage.getItem(LS)); } catch (e) { S = null; }
+if (!S || !S.layers) { S = DEF(); S.proj.date = today(); }
+let R = null, stg = -1, hist = [JSON.stringify(S)], hi = 0;
+
+// ---------- 입력 폼 ----------
+const secOpts = Object.keys(SEC).map(k => [k, k]);
+const FORM = [
+  ['설계 조건', [['proj.name', '프로젝트명', 'text', '', 1], ['proj.sec', '단면', 'text'], ['proj.date', '작성일', 'date'],
+    ['method', '해석 방법', 'sel', [['ep', '탄소성보법 (단계별)'], ['conv', '관용법 (경험토압+연속보)']], 1],
+    ['H', '굴착깊이 H', 'num', 'm'], ['D', '근입깊이 D', 'num', 'm'], ['B', '굴착폭 B', 'num', 'm'], ['q', '상재하중 q', 'num', 'kPa'],
+    ['gwl', '지하수위 GL−', 'num', 'm'], ['exc', '단계별 추가굴착', 'num', 'm'], ['water', '배면 수압 고려 (차수벽)', 'chk', '', 1],
+    ['ep', '경험토압 (관용법)', 'sel', [['sand', 'Peck 사질토 0.65KaγH'], ['clay', '점토 사다리꼴 αγH']]], ['tpc', '사다리꼴 계수 α', 'num', '']]],
+  ['지층', 'LAYERS'],
+  ['벽체 · 토류판', [['pile.sec', '엄지말뚝 규격', 'sel', secOpts, 1], ['pile.s', '엄지말뚝 간격 s', 'num', 'm'], ['pile.bw', '근입부 토압 작용폭', 'num', 'm'],
+    ['lag.t', '토류판 두께', 'num', 'mm'], ['lag.fb', '토류판 허용휨응력', 'num', 'MPa'], ['lag.fv', '토류판 허용전단응력', 'num', 'MPa']]],
+  ['버팀보 · 띠장', 'STRUTS', [['strut.sec', '버팀보 규격', 'sel', secOpts, 1], ['strut.Ls', '버팀보 수평간격', 'num', 'm'], ['strut.kL', '좌굴길이 (중간말뚝 간격)', 'num', 'm'],
+    ['strut.temp', '온도하중', 'num', 'kN'], ['strut.wv', '연직 작업하중', 'num', 'kN/m'], ['wale.sec', '띠장 규격', 'sel', secOpts, 1],
+    ['wale.mc', '띠장 모멘트 계수', 'sel', [['8', 'wL²/8 (단순보)'], ['10', 'wL²/10 (연속보)']]]]],
+  ['설계 기준', [['steel.fa', '강재 허용압축 fa', 'num', 'MPa'], ['steel.fb', '강재 허용휨 fb', 'num', 'MPa'], ['steel.fv', '강재 허용전단 fv', 'num', 'MPa'],
+    ['steel.inc', '가설재 할증계수', 'num', ''], ['fs.emb', '근입장 안전율', 'num', ''], ['fs.heave', '히빙 안전율', 'num', ''], ['fs.boil', '보일링 안전율', 'num', '']]]
+];
+const fld = ([k, lb, ty, ex, wide]) => {
+  const id = 'f-' + k.replace('.', '-');
+  if (ty === 'chk') return `<label class="chk${wide ? ' w' : ''}"><input type="checkbox" id="${id}" data-k="${k}"> ${lb}</label>`;
+  let inp;
+  if (ty === 'sel') inp = `<select id="${id}" data-k="${k}">${ex.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('')}</select>`;
+  else inp = `<div class="iw"><input id="${id}" data-k="${k}" type="${ty === 'num' ? 'number' : ty}" ${ty === 'num' ? 'step="any" inputmode="decimal"' : ''}>${ex ? `<span>${ex}</span>` : ''}</div>`;
+  return `<div class="fld${wide ? ' w' : ''}"><label for="${id}">${lb}</label>${inp}</div>`;
+};
+$('#form').innerHTML = FORM.map(([t, a, b]) => {
+  let body;
+  if (a === 'LAYERS') body = `<div class="scroll"><table class="tin"><thead><tr><th>지층명</th><th>두께 m</th><th>γ kN/m³</th><th>γsat</th><th>c kPa</th><th>φ °</th><th>kh kN/m³</th><th></th></tr></thead><tbody id="lyr"></tbody></table></div><button class="add" data-add="layers">+ 지층 추가</button>`;
+  else if (a === 'STRUTS') body = `<div class="scroll"><table class="tin"><thead><tr><th>단</th><th>설치깊이 m</th><th>선행하중 kN</th><th></th></tr></thead><tbody id="stt"></tbody></table></div><button class="add" data-add="struts">+ 버팀보 추가</button><div class="grid2">${b.map(fld).join('')}</div>`;
+  else body = `<div class="grid2">${a.map(fld).join('')}</div>`;
+  return `<details open><summary>${t}</summary>${body}</details>`;
+}).join('') + `<div class="row"><button id="bReset">예제로 초기화</button></div><p class="note">강재 허용응력은 SS275 (구 SS400) 허용응력설계 기준값에 가설재 할증계수를 곱해 적용합니다. 계수는 현행 KDS 21 30 00 등과 대조 후 사용하세요.</p>`;
+
+const getK = p => p.split('.').reduce((o, k) => o?.[k], S);
+const setK = (p, v) => { const ks = p.split('.'); let o = S; ks.slice(0, -1).forEach(k => o = o[k]); o[ks[ks.length - 1]] = v; };
+function fill() {
+  $$('[data-k]').forEach(el => { const v = getK(el.dataset.k); if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? ''; });
+  $('#lyr').innerHTML = S.layers.map((l, i) => `<tr><td><input data-a="layers" data-i="${i}" data-f="n" value="${esc(l.n)}" aria-label="지층명"></td>` +
+    ['t', 'g', 'gs', 'c', 'phi', 'kh'].map(f => `<td><input type="number" step="any" inputmode="decimal" data-a="layers" data-i="${i}" data-f="${f}" value="${l[f]}" aria-label="${f}"></td>`).join('') +
+    `<td><button class="x" data-del="layers" data-i="${i}" aria-label="지층 삭제">×</button></td></tr>`).join('');
+  $('#stt').innerHTML = S.struts.map((t, i) => `<tr><td class="c">${i + 1}</td>` +
+    ['z', 'P0'].map(f => `<td><input type="number" step="any" inputmode="decimal" data-a="struts" data-i="${i}" data-f="${f}" value="${t[f]}"></td>`).join('') +
+    `<td><button class="x" data-del="struts" data-i="${i}" aria-label="버팀보 삭제">×</button></td></tr>`).join('');
+}
+function onIn(e) {
+  const el = e.target;
+  if (el.dataset.k) {
+    let v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? parseFloat(el.value) : el.value;
+    if (el.type === 'number' && !isFinite(v)) return;
+    if (el.dataset.k === 'wale.mc') v = +v;
+    setK(el.dataset.k, v); sched();
+  } else if (el.dataset.a) {
+    const o = S[el.dataset.a][+el.dataset.i], f = el.dataset.f;
+    if (f === 'n') o.n = el.value; else { const v = parseFloat(el.value); if (!isFinite(v)) return; o[f] = v; }
+    sched();
+  }
+}
+document.addEventListener('input', onIn); document.addEventListener('change', onIn);
+document.addEventListener('click', e => {
+  const b = e.target.closest('button,[data-go],tr[data-st]'); if (!b) return;
+  if (b.dataset.add === 'layers') { const l = S.layers[S.layers.length - 1] || { n: '', t: 3, g: 19, gs: 20, c: 10, phi: 30, kh: 20000 }; S.layers.push({ ...l, n: '지층' + (S.layers.length + 1) }); fill(); sched(); }
+  else if (b.dataset.add === 'struts') { const z = S.struts.length ? S.struts[S.struts.length - 1].z + 3 : 1.5; S.struts.push({ z: Math.round(Math.min(z, S.H - 1) * 10) / 10, P0: 0 }); fill(); sched(); }
+  else if (b.dataset.del) { S[b.dataset.del].splice(+b.dataset.i, 1); fill(); sched(); }
+  else if (b.dataset.t) setTab(b.dataset.t);
+  else if (b.dataset.go) { setTab('calc'); const t = document.getElementById(b.dataset.go); t && t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  else if (b.dataset.st !== undefined) { stg = +b.dataset.st; drawFig(); }
+  else if (b.id === 'bReset') { const old = JSON.stringify(S); S = DEF(); S.proj.date = today(); fill(); run(true); toast('예제 값으로 초기화했습니다.', '되돌리기', () => { S = JSON.parse(old); fill(); run(true); }); }
+  else if (b.id === 'bUndo') undo(-1); else if (b.id === 'bRedo') undo(1);
+  else if (b.id === 'bPdf') exportPdf(); else if (b.id === 'bXls') exportXls();
+  else if (b.id === 'bSave') save(`${fname()}.json`, JSON.stringify(S, null, 2));
+});
+$('#fLoad').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const o = JSON.parse(await f.text()); if (!o.layers) throw 0; S = Object.assign(DEF(), o); fill(); run(true); toast('프로젝트를 불러왔습니다.'); }
+  catch (er) { toast('올바른 프로젝트 파일이 아닙니다.'); }
+  e.target.value = '';
+});
+$('#stg').addEventListener('input', e => { stg = +e.target.value; drawFig(); });
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); undo(e.shiftKey ? 1 : -1); } });
+function undo(d) { const j = hi + d; if (j < 0 || j >= hist.length) return; hi = j; S = JSON.parse(hist[hi]); fill(); run(false); }
+
+let tm; function sched() { clearTimeout(tm); tm = setTimeout(() => run(true), 220); }
+function run(push) {
+  const js = JSON.stringify(S);
+  if (push && js !== hist[hi]) { hist = hist.slice(0, hi + 1); hist.push(js); if (hist.length > 80) hist.shift(); hi = hist.length - 1; }
+  $('#bUndo').disabled = hi <= 0; $('#bRedo').disabled = hi >= hist.length - 1;
+  try { localStorage.setItem(LS, js); } catch (e) { }
+  try { R = compute(S); } catch (er) { R = { err: '계산 중 오류: ' + er.message }; }
+  $('#pn').textContent = `${S.proj.name || '프로젝트'} · ${S.proj.sec || ''}`;
+  if (R.err) { $('#stat').innerHTML = `<span class="pill ng">입력 확인</span> ${esc(R.err)}`; return; }
+  if (stg < 0 || stg >= R.stages.length) stg = R.stages.length - 1;
+  R.ea = envArr(R);
+  status(); drawFig(); drawCalc(); drawSum();
+}
+function envArr(R) {
+  const o = { M: [new Float64Array(R.n).fill(Infinity), new Float64Array(R.n).fill(-Infinity)], V: [new Float64Array(R.n).fill(Infinity), new Float64Array(R.n).fill(-Infinity)], u: [new Float64Array(R.n).fill(Infinity), new Float64Array(R.n).fill(-Infinity)], mx: { M: 1, V: 1, u: 1, p: 1 } };
+  for (const st of R.stages) for (let i = 0; i < R.n; i++) {
+    [['M', st.M[i] * R.s], ['V', st.V[i] * R.s], ['u', st.u[i] * 1000]].forEach(([k, v]) => { if (isFinite(v)) { o[k][0][i] = Math.min(o[k][0][i], v); o[k][1][i] = Math.max(o[k][1][i], v); o.mx[k] = Math.max(o.mx[k], Math.abs(v)); } });
+    [st.pb[i], st.pf[i]].forEach(v => { if (isFinite(v)) o.mx.p = Math.max(o.mx.p, v); });
+  }
+  return o;
+}
+function status() {
+  const ng = R.chk.filter(c => !c.ok);
+  $('#stat').innerHTML = ng.length
+    ? `<span class="pill ng">N.G ${ng.length}건</span> ${ng.slice(0, 3).map(c => esc(c.nm)).join(', ')}${ng.length > 3 ? ' 외' : ''}`
+    : `<span class="pill ok">전 항목 O.K</span> 검토 ${R.chk.length}건 · 최대 응력비 ${n(Math.max(...R.chk.map(c => c.r)))}`;
+  if (R.warn.length) $('#stat').innerHTML += `<span class="wn">${R.warn.map(esc).join(' ')}</span>`;
+}
+
+// ---------- 탭 ----------
+const wide = () => matchMedia('(min-width:1000px)').matches;
+let tab = 'fig';
+function setTab(t) {
+  tab = t; if (wide() && t === 'in') tab = 'fig';
+  $$('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.t === tab));
+  ['in', 'fig', 'calc', 'sum'].forEach(k => $('#p-' + k).classList.toggle('on', k === tab));
+  if (!wide()) window.scrollTo({ top: 0 });
+}
+
+// ---------- 도해 ----------
+const PAL = {
+  l: { bg: '#ffffff', ink: '#17202a', mut: '#5d6873', grid: '#ece9e1', st: '#1f5fbf', ng: '#c62f1c', wt: '#1d86c9', back: '#c2622a', front: '#6b55b5', M: '#17202a', V: '#8a5a2b', lay: ['#eadcbc', '#dcc49a', '#c9a97c', '#b8987c', '#d3ccb8', '#a8957f'] },
+  d: { bg: '#1a1d21', ink: '#e6e8eb', mut: '#9aa4ae', grid: '#2a2f35', st: '#79a8ff', ng: '#ff7f6b', wt: '#4fb3f0', back: '#f08a4b', front: '#a993f0', M: '#e6e8eb', V: '#d6a36b', lay: ['#4f4533', '#5b4b33', '#634f36', '#56463e', '#4b4840', '#43392f'] }
+};
+const isDark = () => { const t = document.documentElement.dataset.theme; return t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches); };
+function strip(P, si) {
+  const W = 1040, Hh = 580, t0 = 66, b0 = 22, Lt = R.Lt, Y = z => t0 + z / Lt * (Hh - t0 - b0);
+  const st = R.stages[si], He = st.He, xl = 8, xw = 150, xr = 292;
+  const T = (x, y, s, o = '') => `<text x="${x}" y="${y}" ${o}>${s}</text>`;
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hh}" width="${W}" height="${Hh}" font-family="IBM Plex Sans KR, Apple SD Gothic Neo, Malgun Gothic, sans-serif" font-size="11" fill="${P.ink}"><rect width="${W}" height="${Hh}" fill="${P.bg}"/>`;
+  o += T(xl, 18, `흙막이 단면 · ${si + 1}단계`, `font-size="12" font-weight="600"`);
+  R.L.forEach((l, k) => {
+    const a = l.top, b = k === R.L.length - 1 ? Lt : Math.min(l.bot, Lt); if (a >= Lt) return;
+    const c = P.lay[k % 6];
+    o += `<rect x="${xl}" y="${Y(a)}" width="${xw - xl}" height="${Y(b) - Y(a)}" fill="${c}"/>`;
+    const fa = Math.max(a, He); if (b > fa) o += `<rect x="${xw}" y="${Y(fa)}" width="${xr - xw}" height="${Y(b) - Y(fa)}" fill="${c}"/>`;
+    o += `<line x1="${xl}" x2="${xw}" y1="${Y(a)}" y2="${Y(a)}" stroke="${P.mut}" stroke-width=".5"/>`;
+    if (Y(b) - Y(a) > 28) o += T(xl + 6, Y(a) + 14, esc(l.n), `font-weight="600"`) + T(xl + 6, Y(a) + 27, `γ${l.g} c${l.c} φ${l.phi}°`, `fill="${P.mut}" font-size="10"`);
+    else if (Y(b) - Y(a) > 13) o += T(xl + 6, Y(a) + 11, esc(l.n), `font-size="10"`);
+  });
+  o += `<rect x="${xw}" y="${Y(0)}" width="${xr - xw}" height="${Y(He) - Y(0)}" fill="${P.bg}"/>`;
+  o += `<line x1="${xl}" x2="${xw}" y1="${Y(0)}" y2="${Y(0)}" stroke="${P.ink}" stroke-width="2"/>`;
+  for (let x = xl + 10; x < xw - 6; x += 18) o += `<path d="M${x} ${Y(0) - 18}V${Y(0) - 3}M${x - 3} ${Y(0) - 7}L${x} ${Y(0) - 2}L${x + 3} ${Y(0) - 7}" stroke="${P.back}" fill="none" stroke-width="1.2"/>`;
+  o += T(xl + 4, Y(0) - 22, `q = ${n(S.q, 1)} kPa`, `fill="${P.back}" font-size="10"`);
+  if (S.gwl < Lt) { const y = Y(S.gwl); o += `<line x1="${xl}" x2="${xw}" y1="${y}" y2="${y}" stroke="${P.wt}" stroke-width="1.4" stroke-dasharray="6 3"/><path d="M${xw - 30} ${y - 9}h12l-6 9z" fill="${P.wt}"/>` + T(xw - 34, y - 2, `GL−${n(S.gwl, 1)}`, `text-anchor="end" fill="${P.wt}" font-size="10"`); }
+  o += `<rect x="${xw - 3}" y="${Y(0) - 6}" width="6" height="${Y(Lt) - Y(0) + 6}" fill="${P.st}"/>`;
+  o += `<line x1="${xw}" x2="${xr}" y1="${Y(He)}" y2="${Y(He)}" stroke="${P.ng}" stroke-dasharray="4 3"/>` + T(xr - 2, Y(He) - 4, `굴착 GL−${n(He, 1)}`, `text-anchor="end" fill="${P.ng}" font-size="10"`);
+  R.sts.forEach((t, k) => {
+    const y = Y(t.z), on = k < st.nInst, sf = st.sf.find(q => q.k === k);
+    o += on ? `<rect x="${xw + 3}" y="${y - 3}" width="${xr - xw - 3}" height="6" fill="${P.st}"/><rect x="${xw + 3}" y="${y - 8}" width="9" height="16" fill="${P.st}" opacity=".7"/>` : `<rect x="${xw + 3}" y="${y - 3}" width="${xr - xw - 3}" height="6" fill="none" stroke="${P.mut}" stroke-dasharray="3 3"/>`;
+    o += T(xw + 16, y - 7, `${k + 1}단 GL−${n(t.z, 1)}`, `font-size="10" fill="${on ? P.ink : P.mut}"`);
+    if (on && sf) o += T(xr - 2, y + 15, `${n(sf.Fm * S.strut.Ls, 0)} kN`, `text-anchor="end" font-size="10" font-weight="600" fill="${P.st}"`);
+  });
+  const xd = 306; const dim = (a, b, lb) => `<path d="M${xd} ${Y(a)}V${Y(b)}M${xd - 4} ${Y(a)}h8M${xd - 4} ${Y(b)}h8" stroke="${P.ink}" stroke-width=".8"/>` + T(xd + 12, (Y(a) + Y(b)) / 2, lb, `transform="rotate(-90 ${xd + 12} ${(Y(a) + Y(b)) / 2})" text-anchor="middle" font-size="10"`);
+  o += dim(0, R.H, `H = ${n(R.H, 1)} m`) + dim(R.H, Lt, `D = ${n(R.D, 1)} m`);
+  // 결과 그래프
+  const ep = R.method === 'ep', mx = R.ea.mx;
+  const pans = [
+    { t: '토압 (kPa)', s: [{ v: [...st.pb].map(x => -x), c: P.back }, { v: [...st.pf], c: P.front }], m: mx.p, lb: v => n(Math.abs(v), 1) },
+    { t: '수평변위 (mm)', s: ep ? [{ v: [...st.u].map(x => x * 1000), c: P.st, e: R.ea.u }] : [], m: mx.u, lb: v => n(v, 1), na: ep ? '' : '관용법: 변위 미산정' },
+    { t: '휨모멘트 (kN·m/본)', s: [{ v: [...st.M].map(x => x * R.s), c: P.M, e: ep && R.ea.M }], m: mx.M, lb: v => n(v, 1) },
+    { t: '전단력 (kN/본)', s: [{ v: [...st.V].map(x => x * R.s), c: P.V, e: ep && R.ea.V }], m: mx.V, lb: v => n(v, 1) }
+  ];
+  pans.forEach((p, j) => {
+    const x0 = 340 + j * 175, cx = x0 + 87, hw = 72, sc = hw / (p.m * 1.08 || 1);
+    o += T(x0 + 4, 18, p.t, `font-size="12" font-weight="600"`);
+    for (let z = 0; z <= Lt + 1e-6; z += 2) { o += `<line x1="${x0 + 10}" x2="${x0 + 165}" y1="${Y(z)}" y2="${Y(z)}" stroke="${P.grid}"/>`; if (j === 0) o += T(x0 + 6, Y(z) + 4, z, `text-anchor="end" font-size="9" fill="${P.mut}"`); }
+    o += `<line x1="${x0 + 10}" x2="${x0 + 165}" y1="${Y(He)}" y2="${Y(He)}" stroke="${P.ng}" stroke-dasharray="3 3" opacity=".6"/><line x1="${cx}" x2="${cx}" y1="${Y(0)}" y2="${Y(Lt)}" stroke="${P.mut}" stroke-width=".8"/>`;
+    if (p.na) { o += T(cx, Y(Lt / 2), p.na, `text-anchor="middle" fill="${P.mut}" font-size="10"`); return; }
+    p.s.forEach((se, si2) => {
+      if (se.e) [0, 1].forEach(q => { const pts = []; for (let i = 0; i < R.n; i++) if (isFinite(se.e[q][i])) pts.push(`${(cx + se.e[q][i] * sc).toFixed(1)},${Y(R.zs[i]).toFixed(1)}`); o += `<polyline points="${pts.join(' ')}" fill="none" stroke="${P.mut}" stroke-dasharray="2 3" stroke-width=".9"/>`; });
+      let seg = [], segs = [];
+      for (let i = 0; i < R.n; i++) { const v = se.v[i]; if (isFinite(v)) seg.push([cx + v * sc, Y(R.zs[i]), v, R.zs[i]]); else if (seg.length) { segs.push(seg); seg = []; } }
+      if (seg.length) segs.push(seg);
+      let best = null;
+      segs.forEach(sg => {
+        const pl = sg.map(q => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' ');
+        o += `<polygon points="${cx},${sg[0][1].toFixed(1)} ${pl} ${cx},${sg[sg.length - 1][1].toFixed(1)}" fill="${se.c}" opacity=".16"/><polyline points="${pl}" fill="none" stroke="${se.c}" stroke-width="1.6"/>`;
+        sg.forEach(q => { if (!best || Math.abs(q[2]) > Math.abs(best[2])) best = q; });
+      });
+      if (best && Math.abs(best[2]) > 1e-6) {
+        const rt = best[0] >= cx, tx = rt ? Math.min(best[0] + 5, x0 + 168) : Math.max(best[0] - 5, x0 + 8);
+        const ty = Math.min(Math.max(best[1] + (si2 ? 18 : 4), Y(0) + 10), Y(Lt) - 2);
+        o += `<circle cx="${best[0].toFixed(1)}" cy="${best[1].toFixed(1)}" r="3" fill="${se.c}"/>` + T(tx, ty, `${p.lb(best[2])} @${n(best[3], 1)}`, `text-anchor="${rt ? 'end' : 'start'}" font-size="10" font-weight="600" fill="${se.c}" ${rt ? `dx="${-(tx - best[0]) - 4}" dy="-8"` : `dx="${best[0] - tx + 4}" dy="-8"`}`);
+      }
+    });
+    if (j === 0) o += T(x0 + 14, 36, '배면', `font-size="10" fill="${P.back}"`) + T(x0 + 160, 36, '굴착측', `text-anchor="end" font-size="10" fill="${P.front}"`);
+    else if (ep) o += T(x0 + 14, 36, '점선: 전 단계 포락선', `font-size="9" fill="${P.mut}"`);
+  });
+  return o + '</svg>';
+}
+function drawFig() {
+  if (!R || R.err) return;
+  const sl = $('#stg'); sl.max = R.stages.length - 1; sl.value = stg; sl.disabled = R.stages.length < 2; sl.hidden = R.stages.length < 2;
+  const st = R.stages[stg];
+  $('#stgL').textContent = R.method === 'ep' ? `${stg + 1} / ${R.stages.length} 단계 · 굴착 GL−${n(st.He, 1)} m · 버팀보 ${st.nInst}단 설치` : '관용법 · 최종 굴착단계';
+  $('#strip').innerHTML = strip(PAL[isDark() ? 'd' : 'l'], stg);
+  $('#stab').innerHTML = `<thead><tr><th>단계</th><th>굴착 GL− m</th><th>버팀보</th><th>최대변위 mm</th><th>최대 M kN·m/본</th><th>최대 V kN/본</th><th>버팀보 축력 kN/개</th></tr></thead><tbody>` +
+    R.stages.map((s, i) => { const mm = a => Math.max(...[...a].filter(isFinite).map(Math.abs)); return `<tr data-st="${i}" class="${i === stg ? 'sel' : ''}"><td>${i + 1}</td><td class="r">${n(s.He, 1)}</td><td class="r">${s.nInst}단</td><td class="r">${R.method === 'ep' ? n(mm(s.u) * 1000, 1) : '-'}</td><td class="r">${n(mm(s.M) * R.s, 1)}</td><td class="r">${n(mm(s.V) * R.s, 1)}</td><td class="r">${s.sf.map(q => n(q.Fm * S.strut.Ls, 0)).join(' / ') || '-'}</td></tr>`; }).join('') + '</tbody>';
+}
+
+// ---------- 계산서 ----------
+const KX = t => window.katex ? katex.renderToString(t, { throwOnError: false, displayMode: true, strict: false }) : `<pre class="tex">${esc(t)}</pre>`;
+const bd = ok => `<span class="bd ${ok ? 'ok' : 'ng'}">${ok ? 'O.K' : 'N.G'}</span>`;
+const ci = (t, body, ok) => `<div class="ci"><h4>${t}${ok === undefined ? '' : ' ' + bd(ok)}</h4>${body}</div>`;
+const le = (v, a, d = 2) => v <= a + 1e-9 ? `${n(v, d)}\\le ${n(a, d)}` : `${n(v, d)}> ${n(a, d)}`;
+const ge = (v, a, d = 2) => v >= a - 1e-9 ? `${n(v, d)}\\ge ${n(a, d)}` : `${n(v, d)}< ${n(a, d)}`;
+function calcHTML() {
+  const { ps, ss, ws, s, env, pile, lg, emb, hv, bo, Kfun } = R, st = S.steel, inc = st.inc, H = R.H;
+  const sec = (id, t, body) => `<section id="${id}" class="cs"><h3>${t}</h3>${body}</section>`;
+  let h = '';
+  h += sec('c-cond', '1. 설계 조건', `<table class="dt"><tbody>
+    <tr><th>해석 방법</th><td>${R.method === 'ep' ? '탄소성보법 (단계별 굴착, 지반 스프링·수동토압 한계)' : '관용법 (경험토압 + 연속보, 가상지점 굴착저면)'}</td></tr>
+    <tr><th>굴착깊이 / 근입깊이</th><td>H = ${n(H, 2)} m / D = ${n(R.D, 2)} m (벽체 길이 ${n(R.Lt, 2)} m)</td></tr>
+    <tr><th>굴착폭 / 상재하중</th><td>B = ${n(S.B, 1)} m / q = ${n(S.q, 1)} kPa</td></tr>
+    <tr><th>지하수위</th><td>GL−${n(S.gwl, 2)} m, 배면 수압 ${S.water ? '고려 (유효응력 + 수압)' : '미고려 (배수 조건, 전응력)'}</td></tr>
+    <tr><th>엄지말뚝</th><td>${esc(S.pile.sec)} @ ${n(s, 2)} m, 근입부 작용폭 ${n(S.pile.bw, 2)} m</td></tr>
+    <tr><th>토류판</th><td>목재 t = ${n(S.lag.t, 0)} mm</td></tr>
+    <tr><th>버팀보 / 띠장</th><td>${esc(S.strut.sec)} @ ${n(S.strut.Ls, 2)} m / ${esc(S.wale.sec)}</td></tr>
+    <tr><th>강재 허용응력</th><td>fa = ${st.fa}, fb = ${st.fb}, fv = ${st.fv} MPa × 할증 ${inc}</td></tr></tbody></table>
+    <div class="scroll"><table class="dt num"><thead><tr><th>지층</th><th>GL− m</th><th>γ</th><th>γsat</th><th>c</th><th>φ</th><th>kh</th><th>Ka</th><th>Kp</th><th>K0</th></tr></thead><tbody>${R.L.map(l => `<tr><td>${esc(l.n)}</td><td>${n(l.top, 1)}~${n(l.bot, 1)}</td><td>${l.g}</td><td>${l.gs}</td><td>${l.c}</td><td>${l.phi}</td><td>${l.kh}</td><td>${n(Kfun.Ka(l.phi), 3)}</td><td>${n(Kfun.Kp(l.phi), 3)}</td><td>${n(Kfun.K0(l.phi), 3)}</td></tr>`).join('')}</tbody></table></div>
+    ${KX(String.raw`K_a=\tan^2\!\left(45^\circ-\tfrac{\phi}{2}\right),\quad K_p=\tan^2\!\left(45^\circ+\tfrac{\phi}{2}\right),\quad K_0=1-\sin\phi`)}`);
+  // 토압
+  let ep = '';
+  const deps = [...new Set([0, ...R.L.map(l => l.bot).filter(z => z < R.Lt), S.gwl < R.Lt ? S.gwl : null, H, R.Lt].filter(z => z !== null).map(z => +z.toFixed(3)))].sort((a, b) => a - b);
+  const rows = deps.map(z => { const b = R.back(z); return `<tr><td>${n(z, 2)}</td><td>${esc(b.l.n)}</td><td>${n(b.sv, 1)}</td><td>${n(b.ka, 3)}</td><td>${n(b.pa, 1)}</td><td>${n(b.u, 1)}</td><td><b>${n(b.pa + b.u, 1)}</b></td></tr>`; }).join('');
+  const bH = R.back(H);
+  ep += ci('배면 주동토압 (Rankine)', KX(String.raw`p_a=K_a\,\sigma_v'-2c\sqrt{K_a},\qquad \sigma_v'=q+\textstyle\sum\gamma_i h_i`) +
+    KX(String.raw`z=${n(H, 2)}\,\mathrm{m}:\; p_a=${n(bH.ka, 3)}\times${n(bH.sv, 1)}-2\times${bH.l.c}\times\sqrt{${n(bH.ka, 3)}}=${n(bH.pa, 1)}\,\mathrm{kPa}`) +
+    `<div class="scroll"><table class="dt num"><thead><tr><th>GL− m</th><th>지층</th><th>σv′ kPa</th><th>Ka</th><th>pa kPa</th><th>수압 kPa</th><th>합계</th></tr></thead><tbody>${rows}</tbody></table></div><p class="note">지층 경계 깊이는 하부 지층 정수로 산정합니다.</p>`);
+  if (R.method === 'conv') {
+    const c = R.stages[0].conv;
+    ep += ci(S.ep === 'sand' ? '경험토압 (Peck, 사질토)' : '경험토압 (사다리꼴, 점성토)', S.ep === 'sand'
+      ? KX(String.raw`p=0.65\,K_{a,avg}\,\gamma_{avg}\,H+K_{a,avg}\,q=0.65\times${n(c.kaA, 3)}\times${n(c.gA, 2)}\times${n(H, 2)}+${n(c.kaA, 3)}\times${n(S.q, 1)}=${n(c.pk + c.kaA * S.q, 2)}\,\mathrm{kPa}`)
+      : KX(String.raw`p_{max}=\alpha\,\gamma_{avg}\,H+K_{a,avg}\,q=${n(S.tpc, 2)}\times${n(c.gA, 2)}\times${n(H, 2)}+${n(c.kaA, 3)}\times${n(S.q, 1)}=${n(c.pk + c.kaA * S.q, 2)}\,\mathrm{kPa}`) + '<p class="note">분포: 상부 0.25H 직선 증가, 중앙 0.5H 일정, 하부 0.25H 직선 감소</p>');
+  }
+  h += sec('c-ep', '2. 토압 산정', ep);
+  // 해석 결과
+  const fin = R.stages[R.stages.length - 1];
+  h += sec('c-res', '3. 벽체 해석', (R.method === 'ep' ? ci('해석 모델', KX(String.raw`EI=\frac{E\,I_x}{s}=\frac{2.05\times10^{8}\times${ps.Ix}\times10^{-8}}{${n(s, 2)}}=${n(R.EI, 0)}\,\mathrm{kN\cdot m^2/m}`) +
+    KX(String.raw`k_s=\frac{E\,A}{(B/2)\,L_s}=\frac{2.05\times10^{8}\times${ss.A}\times10^{-4}}{${n(S.B / 2, 2)}\times${n(S.strut.Ls, 2)}}=${n(R.ks, 0)}\,\mathrm{kN/m/m}`) +
+    KX(String.raw`p=\mathrm{clamp}\left(K_0\sigma_v'+k_h\,\delta,\;p_a,\;p_p\right)`) +
+    `<p class="note">벽체는 ${R.n - 1}개 보요소(Δz = ${n(R.dz, 3)} m)로 분할했습니다. 굴착측 지반은 수평지반반력계수 kh 스프링으로 모델링하고 반력은 주동·수동토압 사이로 제한했습니다. 버팀보 축력은 설치 이후 증분변위로 산정합니다. 굴착저면 하부 토압은 작용폭 ${n(S.pile.bw, 2)} m를 적용했습니다.</p>`)
+    : ci('해석 모델', `<p>버팀보 위치와 굴착저면(가상지점)을 지점으로 하는 연속보로 해석했습니다. 가상지점 반력은 ${n(fin.conv.Rb, 1)} kN/m입니다.</p>`)) +
+    `<div class="scroll"><table class="dt num"><thead><tr><th>단계</th><th>굴착 GL−</th><th>최대변위 mm</th><th>최대 M kN·m/m</th><th>최대 V kN/m</th><th>버팀보 반력 kN/m</th><th>수동 소성 절점</th></tr></thead><tbody>${R.stages.map((x, i) => { const mm = a => Math.max(...[...a].filter(isFinite).map(Math.abs)); return `<tr><td>${i + 1}</td><td>${n(x.He, 1)}</td><td>${R.method === 'ep' ? n(mm(x.u) * 1000, 1) : '-'}</td><td>${n(mm(x.M), 1)}</td><td>${n(mm(x.V), 1)}</td><td>${x.sf.map(q => n(q.Fm, 1)).join(' / ') || '-'}</td><td>${x.nFr ? `${x.nPl}/${x.nFr}` : '-'}</td></tr>`; }).join('')}</tbody></table></div>
+    <p class="note">설계 단면력(전 단계 최대): M = ${n(env.Mm, 2)} kN·m/m, V = ${n(env.Vm, 2)} kN/m</p>`);
+  // 엄지말뚝
+  h += sec('c-pile', `4. 엄지말뚝 검토 · ${esc(S.pile.sec)}`, ci('휨응력', KX(String.raw`M_{max}=M\cdot s=${n(env.Mm)}\times${n(s)}=${n(pile.M)}\,\mathrm{kN\cdot m}`) +
+    KX(String.raw`f_b=\frac{M_{max}}{Z_x}=\frac{${n(pile.M)}\times10^{6}}{${ps.Zx}\times10^{3}}=${le(pile.fb, pile.fba)}=f_{ba}\;(${st.fb}\times${inc})\,\mathrm{MPa}`), pile.fb <= pile.fba) +
+    ci('전단응력', KX(String.raw`V_{max}=V\cdot s=${n(env.Vm)}\times${n(s)}=${n(pile.V)}\,\mathrm{kN},\quad A_w=(h-2t_f)\,t_w=${n(pile.Aw, 0)}\,\mathrm{mm^2}`) +
+    KX(String.raw`f_v=\frac{V_{max}}{A_w}=\frac{${n(pile.V)}\times10^{3}}{${n(pile.Aw, 0)}}=${le(pile.fv, pile.fva)}=f_{va}\,\mathrm{MPa}`), pile.fv <= pile.fva));
+  // 토류판
+  h += sec('c-lag', '5. 토류판 검토', ci('휨응력', KX(String.raw`L=s-b_f=${n(s)}-${n(ps.b / 1000, 3)}=${n(lg.L, 3)}\,\mathrm{m},\quad p_{max}=${n(lg.p)}\,\mathrm{kPa}`) +
+    KX(String.raw`M=\frac{p\,L^2}{8}=\frac{${n(lg.p)}\times${n(lg.L, 3)}^2}{8}=${n(lg.M, 3)}\,\mathrm{kN\cdot m/m},\quad Z=\frac{1000\,t^2}{6}=${n(lg.Z, 0)}\,\mathrm{mm^3}`) +
+    KX(String.raw`f_b=\frac{M}{Z}=${le(lg.fb, S.lag.fb)}\,\mathrm{MPa},\qquad t_{req}=\sqrt{\frac{6M}{1000\,f_{ba}}}=${n(lg.treq, 1)}\,\mathrm{mm}`), lg.fb <= S.lag.fb) +
+    ci('전단응력', KX(String.raw`V=\frac{pL}{2}=${n(lg.V, 2)}\,\mathrm{kN/m},\quad \tau=\frac{1.5\,V}{1000\,t}=${le(lg.fv, S.lag.fv, 3)}\,\mathrm{MPa}`), lg.fv <= S.lag.fv));
+  // 띠장
+  h += sec('c-wale', `6. 띠장 검토 · ${esc(S.wale.sec)}`, R.wale.map(w => ci(`${w.k + 1}단 (GL−${n(w.z, 1)} m)`,
+    KX(String.raw`w=${n(w.w)}\,\mathrm{kN/m},\; M=\frac{wL^2}{${S.wale.mc}}=\frac{${n(w.w)}\times${n(w.L)}^2}{${S.wale.mc}}=${n(w.M)}\,\mathrm{kN\cdot m},\; V=\frac{wL}{2}=${n(w.V)}\,\mathrm{kN}`) +
+    KX(String.raw`f_b=\frac{${n(w.M)}\times10^{6}}{${ws.Zx}\times10^{3}}=${le(w.fb, w.fba)}\,\mathrm{MPa},\quad f_v=\frac{${n(w.V)}\times10^{3}}{${(ws.h - 2 * ws.tf) * ws.tw}}=${le(w.fv, w.fva)}\,\mathrm{MPa}`),
+    w.fb <= w.fba && w.fv <= w.fva)).join('') || '<p>버팀보가 없습니다.</p>');
+  // 버팀보
+  h += sec('c-strut', `7. 버팀보 검토 · ${esc(S.strut.sec)}`, R.strut.map(b => ci(`${b.k + 1}단 (GL−${n(b.z, 1)} m)`,
+    KX(String.raw`N=w\,L_s+T=${n(b.Np / S.strut.Ls)}\times${n(S.strut.Ls)}+${n(S.strut.temp, 0)}=${n(b.N, 1)}\,\mathrm{kN}`) +
+    KX(String.raw`M=\frac{w_d\,L_k^2}{8}=\frac{${n(b.wd, 3)}\times${n(b.Lk)}^2}{8}=${n(b.M)}\,\mathrm{kN\cdot m}\quad(w_d=\text{자중}+${S.strut.wv})`) +
+    KX(String.raw`f_c=\frac{N}{A}=${n(b.fc)}\,\mathrm{MPa},\quad \lambda=\max\!\left(\tfrac{L_k}{r_x},\tfrac{L_k}{r_y}\right)=${n(b.lam, 1)}`) +
+    KX(String.raw`f_{ca}=${b.lam <= 20 ? '140' : b.lam <= 93 ? String.raw`\left[140-0.82(\lambda-20)\right]` : String.raw`\frac{1{,}200{,}000}{6700+\lambda^2}`}\times${inc}=${n(b.fca)}\,\mathrm{MPa},\quad f_{ba}=${n(b.fba)}\,\mathrm{MPa}\;(l/b=${n(b.lb, 1)})`) +
+    KX(String.raw`f_b=\frac{M}{Z_x}=${n(b.fbc)}\,\mathrm{MPa},\quad f_{ex}=\frac{1{,}200{,}000}{(L_k/r_x)^2}\times${inc}=${n(b.fe, 0)}\,\mathrm{MPa}`) +
+    KX(String.raw`\frac{f_c}{f_{ca}}+\frac{f_b}{f_{ba}\left(1-f_c/f_{ex}\right)}=${n(b.fc / b.fca, 3)}+${n(b.U - b.fc / b.fca, 3)}=${le(b.U, 1, 3)}`), b.U <= 1)).join('') || '<p>버팀보가 없습니다.</p>');
+  // 근입장
+  h += sec('c-emb', '8. 근입장 검토', ci('모멘트 평형', KX(emb.zp === null ? String.raw`\text{회전중심: 벽체 선단}` : String.raw`\text{회전중심: 최하단 버팀보 } z_p=${n(emb.zp, 2)}\,\mathrm{m}`) +
+    KX(String.raw`M_a=\int (p_a+u)\,b\,(z-z_p)\,dz=${n(emb.Ma, 1)},\quad M_p=\int_{H}^{H+D} (p_p+u)\,b\,(z-z_p)\,dz=${n(emb.Mp, 1)}\;\mathrm{kN\cdot m/m}`) +
+    KX(String.raw`F_s=\frac{M_p}{M_a}=${ge(emb.Fs, S.fs.emb)}`) + `<p class="note">소요 근입깊이 D<sub>req</sub> = ${emb.Dreq ?? '> 40'} m (설계 D = ${n(R.D, 1)} m). 수동측 작용폭 b = ${n(S.pile.bw, 2)} m.</p>`, emb.Fs >= S.fs.emb));
+  // 히빙·보일링
+  h += sec('c-heave', '9. 굴착저면 안정', (hv.na ? ci('히빙 (Terzaghi)', `<p>굴착저면 지층(${esc(R.L.find(l => H < l.bot)?.n || R.L[R.L.length - 1].n)}, φ = ${hv.phi}°, c = ${hv.c2} kPa)은 점성토(c > 0, φ ≤ 15°)가 아니므로 검토 대상에서 제외했습니다.</p>`)
+    : ci('히빙 (Terzaghi)', KX(String.raw`F_s=\frac{5.7\,c_2}{\gamma_t H+q-\dfrac{c_1 H}{0.7B}}=\frac{5.7\times${hv.c2}}{${n(hv.gt)}\times${n(H)}+${n(S.q)}-\dfrac{${n(hv.c1)}\times${n(H)}}{0.7\times${n(S.B)}}}=${ge(hv.Fs, S.fs.heave)}`), hv.Fs >= S.fs.heave)) +
+    `<div id="c-boil"></div>` + (bo.na ? ci('보일링 (Terzaghi)', '<p>지하수위가 굴착저면보다 깊어 검토 대상에서 제외했습니다.</p>')
+      : ci('보일링 (Terzaghi)', KX(String.raw`F_s=\frac{2\,\gamma'\,D}{\gamma_w\,\Delta h}=\frac{2\times${n(bo.gp)}\times${n(R.D)}}{9.81\times${n(bo.dh)}}=${ge(bo.Fs, S.fs.boil)}`) + '<p class="note">엄지말뚝+토류판은 투수성 벽체이므로 차수 그라우팅 여부를 함께 확인하세요.</p>', bo.Fs >= S.fs.boil)));
+  h += sec('c-end', '10. 검토 결과', sumTable());
+  return h;
+}
+function sumTable() {
+  return `<div class="scroll"><table class="dt num stack"><thead><tr><th>구분</th><th>항목</th><th>계산값</th><th>허용값</th><th>비율</th><th>판정</th></tr></thead><tbody>${R.chk.map(c => `<tr data-go="${c.id}"><td>${c.g}</td><td>${esc(c.nm)}</td><td>${n(c.v, c.u ? 2 : 3)} ${c.u}</td><td>${c.g === '안정' ? '≥ ' : ''}${n(c.a, c.u ? 2 : 2)} ${c.u}</td><td><span class="bar"><i style="width:${Math.min(100, c.r * 100)}%" class="${c.ok ? (c.r > 0.9 ? 'w' : '') : 'n'}"></i></span>${n(c.r)}</td><td>${bd(c.ok)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function drawCalc() {
+  $('#calc').innerHTML = calcHTML();
+}
+function drawSum() {
+  const ng = R.chk.filter(c => !c.ok), mx = Math.max(...R.sts.map((t, k) => R.env.sF[k] * S.strut.Ls), 0);
+  $('#sum').innerHTML = `<h2>${ng.length ? `N.G ${ng.length}건 — 보강이 필요합니다` : '모든 검토 항목을 만족합니다'}</h2>
+  <div class="tiles">
+   <div><span>최대 수평변위</span><b>${R.method === 'ep' ? n(R.env.um * 1000, 1) : '-'}<small>mm</small></b><em>${R.method === 'ep' ? `참고 0.5%H = ${n(R.H * 5, 0)} mm` : '관용법은 변위 미산정'}</em></div>
+   <div><span>엄지말뚝 최대 휨모멘트</span><b>${n(R.pile.M, 1)}<small>kN·m</small></b><em>응력비 ${n(R.pile.fb / R.pile.fba)}</em></div>
+   <div><span>버팀보 최대 축력</span><b>${n(mx, 0)}<small>kN</small></b><em>온도하중 제외</em></div>
+   <div><span>근입장 안전율</span><b>${n(R.emb.Fs, 2)}</b><em>소요 근입깊이 ${R.emb.Dreq ?? '> 40'} m</em></div>
+  </div>${sumTable()}<p class="note">행을 누르면 해당 계산서 항목으로 이동합니다.</p>`;
+}
+
+// ---------- 출력 ----------
+let DL = null;
+if (window.claude && claude.use) claude.use('downloads').then(d => { DL = d; }).catch(() => { });
+async function save(name, data) {
+  if (DL) {
+    try { await DL.save({ filename: name, data }); toast(`${name} 저장 완료`); }
+    catch (e) { toast(e && e.code === 'declined' ? '저장을 취소했습니다.' : e && e.code === 'host_unavailable' ? '이 앱에서는 파일 저장이 안 됩니다. 브라우저나 컴퓨터에서 열어 주세요.' : '저장하지 못했습니다: ' + (e?.message || e?.code || '')); }
+    return;
+  }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast(`${name} 저장을 요청했습니다.`); }
+  catch (e) { toast('이 화면에서는 파일 저장을 사용할 수 없습니다.'); }
+}
+const fname = () => `${(S.proj.name || '흙막이').replace(/[^\p{L}\p{N} ._-]/gu, '').trim() || '흙막이'} ${(S.proj.sec || '').replace(/[^\p{L}\p{N} ._-]/gu, '').trim()}`.trim();
+const libs = {};
+const loadJS = u => libs[u] || (libs[u] = new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => { delete libs[u]; no(new Error('라이브러리 로드 실패')); }; document.head.appendChild(s); }));
+let busy = false;
+async function exportPdf() {
+  if (!R || R.err || busy) return; busy = true; toast('PDF를 만드는 중입니다…', null, null, 60000);
+  const box = document.createElement('div'); box.className = 'repbox';
+  try {
+    await loadJS('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js');
+    box.innerHTML = `<div class="rep"><div class="cover"><p>흙막이 구조계산서</p><h1>${esc(S.proj.name)}</h1><table class="dt"><tbody><tr><th>단면</th><td>${esc(S.proj.sec)}</td></tr><tr><th>작성일</th><td>${esc(S.proj.date)}</td></tr><tr><th>해석</th><td>${R.method === 'ep' ? '탄소성보법 (단계별)' : '관용법'}</td></tr><tr><th>종합 판정</th><td>${R.chk.every(c => c.ok) ? '전 항목 O.K' : `N.G ${R.chk.filter(c => !c.ok).length}건`}</td></tr></tbody></table></div>
+      <h3>단면도 및 해석 결과 (최종 단계)</h3><div class="fig-r">${strip(PAL.l, R.stages.length - 1)}</div>
+      ${R.method === 'ep' && R.stages.length > 1 ? `<div class="fig-r">${strip(PAL.l, 0)}</div>` : ''}
+      <div class="html2pdf__page-break"></div>${calcHTML()}</div>`;
+    document.body.appendChild(box); const sy = window.scrollY; window.scrollTo(0, 0);
+    const opt = { margin: [12, 10, 14, 10], image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 1.6, backgroundColor: '#ffffff', useCORS: true, scrollX: 0, scrollY: 0 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['.ci', 'tr', '.fig-r', 'h3', '.katex-display'] } };
+    const blob = await html2pdf().set(opt).from(box.firstChild).toPdf().get('pdf').then(pdf => { const t = pdf.internal.getNumberOfPages(); for (let i = 1; i <= t; i++) { pdf.setPage(i); pdf.setFontSize(8); pdf.setTextColor(130); pdf.text(`${i} / ${t}`, 105, 290, { align: 'center' }); } }).outputPdf('blob');
+    window.scrollTo(0, sy); await save(`${fname()} 계산서.pdf`, blob);
+  } catch (e) { toast('PDF 생성 실패: ' + e.message); }
+  box.remove(); busy = false;
+}
+function svgPng(svg, w, h) {
+  return new Promise(ok => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(im, 0, 0, w, h); try { ok(c.toDataURL('image/png')); } catch (e) { ok(null); } }; im.onerror = () => ok(null); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+}
+async function exportXls() {
+  if (!R || R.err || busy) return; busy = true; toast('엑셀 파일을 만드는 중입니다…', null, null, 60000);
+  try {
+    await loadJS('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+    const wb = new ExcelJS.Workbook(); wb.creator = 'Retaining wall design';
+    const thin = { style: 'thin', color: { argb: 'FFBFBFBF' } }, bdr = { top: thin, left: thin, bottom: thin, right: thin };
+    const head = row => row.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F5FBF' } }; c.border = bdr; c.alignment = { horizontal: 'center', vertical: 'middle' }; });
+    const title = (ws, t) => { const r = ws.addRow([t]); r.font = { bold: true, size: 14 }; ws.addRow([]); };
+    // 요약
+    let ws = wb.addWorksheet('요약'); ws.columns = [{ width: 10 }, { width: 26 }, { width: 14 }, { width: 14 }, { width: 10 }, { width: 10 }];
+    title(ws, `${S.proj.name} · ${S.proj.sec} 흙막이 검토 요약`);
+    [['작성일', S.proj.date], ['해석 방법', R.method === 'ep' ? '탄소성보법 (단계별)' : '관용법'], ['최대 수평변위 (mm)', R.method === 'ep' ? +n(R.env.um * 1000, 1) : '-']].forEach(r => ws.addRow(r));
+    ws.addRow([]); head(ws.addRow(['구분', '항목', '계산값', '허용값', '비율', '판정']));
+    R.chk.forEach(c => { const r = ws.addRow([c.g, c.nm, +n(c.v, 3), +n(c.a, 3)]); const i = r.number; r.getCell(5).value = { formula: c.g === '안정' ? `D${i}/C${i}` : `C${i}/D${i}`, result: c.r }; r.getCell(6).value = { formula: `IF(E${i}<=1,"O.K","N.G")`, result: c.ok ? 'O.K' : 'N.G' }; r.getCell(5).numFmt = '0.00'; r.eachCell(x => x.border = bdr); if (!c.ok) r.getCell(6).font = { bold: true, color: { argb: 'FFC62F1C' } }; });
+    // 입력조건
+    ws = wb.addWorksheet('입력조건'); ws.columns = [{ width: 22 }, { width: 16 }, { width: 12 }, { width: 12 }, { width: 10 }, { width: 10 }, { width: 12 }];
+    title(ws, '설계 조건');
+    [['굴착깊이 H (m)', S.H], ['근입깊이 D (m)', S.D], ['굴착폭 B (m)', S.B], ['상재하중 q (kPa)', S.q], ['지하수위 GL- (m)', S.gwl], ['배면 수압', S.water ? '고려' : '미고려'], ['엄지말뚝', `${S.pile.sec} @${S.pile.s} m`], ['토류판 두께 (mm)', S.lag.t], ['버팀보', `${S.strut.sec} @${S.strut.Ls} m`], ['띠장', S.wale.sec]].forEach(r => ws.addRow(r).eachCell(c => c.border = bdr));
+    ws.addRow([]); head(ws.addRow(['지층', '두께 m', 'γ', 'γsat', 'c', 'φ', 'kh']));
+    S.layers.forEach(l => ws.addRow([l.n, l.t, l.g, l.gs, l.c, l.phi, l.kh]).eachCell(c => c.border = bdr));
+    ws.addRow([]); head(ws.addRow(['버팀보 단', '설치깊이 m', '선행하중 kN']));
+    R.sts.forEach((t, k) => ws.addRow([k + 1, t.z, t.P0 || 0]).eachCell(c => c.border = bdr));
+    // 단계별 결과
+    ws = wb.addWorksheet('단계별결과');
+    const hr = ['GL- (m)']; R.stages.forEach((s, i) => hr.push(`${i + 1}단계 변위 mm`, `M kN·m/본`, `V kN/본`, `배면토압 kPa`));
+    ws.addRow([`단계별 해석 결과 (${R.stages.map((s, i) => `${i + 1}단계 굴착 ${n(s.He, 1)} m`).join(', ')})`]).font = { bold: true };
+    head(ws.addRow(hr)); ws.getColumn(1).width = 10;
+    for (let i = 0; i < R.n; i += 2) { const row = [+n(R.zs[i], 2)]; R.stages.forEach(s => row.push(R.method === 'ep' ? +n(s.u[i] * 1000, 2) : null, isFinite(s.M[i]) ? +n(s.M[i] * R.s, 2) : null, isFinite(s.V[i]) ? +n(s.V[i] * R.s, 2) : null, isFinite(s.pb[i]) ? +n(s.pb[i], 2) : null)); ws.addRow(row); }
+    for (let c = 2; c <= hr.length; c++) ws.getColumn(c).width = 13;
+    // 부재검토 (재계산 가능한 수식)
+    ws = wb.addWorksheet('부재검토'); ws.columns = [{ width: 34 }, { width: 14 }, { width: 12 }];
+    const blk = (t, rows) => { ws.addRow([]); const tr = ws.addRow([t]); tr.font = { bold: true, color: { argb: 'FF1F5FBF' } }; const ref = {}; rows.forEach(([k, lb, v, u, f]) => { const r = ws.addRow([lb, null, u]); ref[k] = 'B' + r.number; r.getCell(2).value = f ? { formula: f(ref), result: v } : v; r.getCell(2).numFmt = typeof v === 'number' ? '0.000' : '@'; r.eachCell(c => c.border = bdr); if (!f && typeof v === 'number') r.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF4C2' } }; if (k === 'ok') r.getCell(2).font = { bold: true, color: { argb: v === 'O.K' ? 'FF1F5FBF' : 'FFC62F1C' } }; }); };
+    title(ws, '부재 검토 (노란 칸을 바꾸면 재계산됩니다)');
+    const p = R.pile, ps = R.ps, lg = R.lg;
+    blk(`엄지말뚝 ${S.pile.sec}`, [['Mm', '설계 휨모멘트 (kN·m/m)', R.env.Mm, 'kN·m/m'], ['s', '간격 s', R.s, 'm'], ['Zx', 'Zx', ps.Zx, 'cm³'], ['M', 'M = Mm·s', p.M, 'kN·m', r => `${r.Mm}*${r.s}`], ['fb', 'fb = M/Zx', p.fb, 'MPa', r => `${r.M}*1000/${r.Zx}`], ['fba', '허용 fba', p.fba, 'MPa'], ['ok', '판정', p.fb <= p.fba ? 'O.K' : 'N.G', '', r => `IF(${r.fb}<=${r.fba},"O.K","N.G")`]]);
+    blk('토류판', [['p', '최대 토압 p', lg.p, 'kPa'], ['L', '지간 L = s − bf', lg.L, 'm'], ['t', '두께 t', lg.t, 'mm'], ['M', 'M = pL²/8', lg.M, 'kN·m/m', r => `${r.p}*${r.L}^2/8`], ['fb', 'fb = 6M/(1000t²)', lg.fb, 'MPa', r => `${r.M}*1000000*6/(1000*${r.t}^2)`], ['fba', '허용 fba', S.lag.fb, 'MPa'], ['ok', '판정', lg.fb <= S.lag.fb ? 'O.K' : 'N.G', '', r => `IF(${r.fb}<=${r.fba},"O.K","N.G")`]]);
+    R.wale.forEach(w => blk(`띠장 ${w.k + 1}단 ${S.wale.sec}`, [['w', '작용하중 w', w.w, 'kN/m'], ['L', '지간 L', w.L, 'm'], ['c', '모멘트 계수', S.wale.mc, ''], ['Zx', 'Zx', R.ws.Zx, 'cm³'], ['M', 'M = wL²/계수', w.M, 'kN·m', r => `${r.w}*${r.L}^2/${r.c}`], ['fb', 'fb = M/Zx', w.fb, 'MPa', r => `${r.M}*1000/${r.Zx}`], ['fba', '허용 fba', w.fba, 'MPa'], ['ok', '판정', w.fb <= w.fba ? 'O.K' : 'N.G', '', r => `IF(${r.fb}<=${r.fba},"O.K","N.G")`]]));
+    R.strut.forEach(b => blk(`버팀보 ${b.k + 1}단 ${S.strut.sec}`, [['N', '축력 N (온도하중 포함)', b.N, 'kN'], ['A', '단면적 A', R.ss.A, 'cm²'], ['fc', 'fc = N/A', b.fc, 'MPa', r => `${r.N}*10/${r.A}`], ['lam', '세장비 λ', b.lam, ''], ['inc', '할증계수', S.steel.inc, ''], ['fca', '허용 fca', b.fca, 'MPa', r => `IF(${r.lam}<=20,140,IF(${r.lam}<=93,140-0.82*(${r.lam}-20),1200000/(6700+${r.lam}^2)))*${r.inc}*${S.steel.fa}/140`], ['fb', 'fb (자중 휨)', b.fbc, 'MPa'], ['fba', '허용 fba', b.fba, 'MPa'], ['fe', 'fex', b.fe, 'MPa'], ['U', '조합응력비', b.U, '', r => `${r.fc}/${r.fca}+${r.fb}/(${r.fba}*(1-${r.fc}/${r.fe}))`], ['ok', '판정', b.U <= 1 ? 'O.K' : 'N.G', '', r => `IF(${r.U}<=1,"O.K","N.G")`]]));
+    // 안정검토
+    ws = wb.addWorksheet('안정검토'); ws.columns = [{ width: 34 }, { width: 14 }, { width: 12 }];
+    title(ws, '안정 검토');
+    blk('근입장', [['Ma', '주동 모멘트 Ma', R.emb.Ma, 'kN·m/m'], ['Mp', '수동 모멘트 Mp', R.emb.Mp, 'kN·m/m'], ['Fs', 'Fs = Mp/Ma', R.emb.Fs, '', r => `${r.Mp}/${r.Ma}`], ['req', '소요 안전율', S.fs.emb, ''], ['ok', '판정', R.emb.Fs >= S.fs.emb ? 'O.K' : 'N.G', '', r => `IF(${r.Fs}>=${r.req},"O.K","N.G")`]]);
+    if (!R.hv.na) blk('히빙 (Terzaghi)', [['c2', 'c2 (저면)', R.hv.c2, 'kPa'], ['c1', 'c1 (평균)', R.hv.c1, 'kPa'], ['g', 'γt', R.hv.gt, 'kN/m³'], ['H', 'H', R.H, 'm'], ['q', 'q', S.q, 'kPa'], ['B', 'B', S.B, 'm'], ['Fs', 'Fs', R.hv.Fs, '', r => `5.7*${r.c2}/(${r.g}*${r.H}+${r.q}-${r.c1}*${r.H}/(0.7*${r.B}))`], ['req', '소요 안전율', S.fs.heave, ''], ['ok', '판정', R.hv.Fs >= S.fs.heave ? 'O.K' : 'N.G', '', r => `IF(${r.Fs}>=${r.req},"O.K","N.G")`]]);
+    if (!R.bo.na) blk('보일링 (Terzaghi)', [['gp', "γ'", R.bo.gp, 'kN/m³'], ['D', 'D', R.D, 'm'], ['dh', 'Δh', R.bo.dh, 'm'], ['Fs', "Fs = 2γ'D/(γw·Δh)", R.bo.Fs, '', r => `2*${r.gp}*${r.D}/(9.81*${r.dh})`], ['req', '소요 안전율', S.fs.boil, ''], ['ok', '판정', R.bo.Fs >= S.fs.boil ? 'O.K' : 'N.G', '', r => `IF(${r.Fs}>=${r.req},"O.K","N.G")`]]);
+    // 도해
+    const png = await svgPng(strip(PAL.l, R.stages.length - 1), 1040, 580);
+    if (png) { ws = wb.addWorksheet('도해'); const id = wb.addImage({ base64: png, extension: 'png' }); ws.addImage(id, { tl: { col: 0, row: 1 }, ext: { width: 1040, height: 580 } }); ws.getCell('A1').value = '단면도 및 최종 단계 해석 결과'; }
+    const buf = await wb.xlsx.writeBuffer();
+    await save(`${fname()} 계산서.xlsx`, new Blob([buf]));
+  } catch (e) { toast('엑셀 생성 실패: ' + e.message); }
+  busy = false;
+}
+let tt;
+function toast(msg, act, fn, ms = 4000) {
+  const t = $('#toast'); t.innerHTML = `<span>${esc(msg)}</span>${act ? `<button>${esc(act)}</button>` : ''}`; t.classList.add('on');
+  if (act) t.querySelector('button').onclick = () => { fn(); t.classList.remove('on'); };
+  clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms);
+}
+new MutationObserver(() => drawFig()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawFig);
+matchMedia('(min-width:1000px)').addEventListener('change', () => setTab(tab));
+fill(); setTab('fig'); run(false);
+const kx = setInterval(() => { if (window.katex) { clearInterval(kx); if (R && !R.err) drawCalc(); } }, 300);
+setTimeout(() => clearInterval(kx), 20000);
+}
+
+</script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+</body>
+</html>
